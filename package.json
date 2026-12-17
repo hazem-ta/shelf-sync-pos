@@ -1,0 +1,21 @@
+{
+  "name": "shelf-sync-pos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant Arabic RTL Cloud SaaS POS platform",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @shelf-sync/api dev",
+    "dev:web": "pnpm --filter @shelf-sync/web dev",
+    "dev": "pnpm --parallel --filter @shelf-sync/api --filter @shelf-sync/web dev",
+    "build": "pnpm --filter @shelf-sync/shared build && pnpm --filter @shelf-sync/api build && pnpm --filter @shelf-sync/web build",
+    "test": "pnpm --filter @shelf-sync/shared build && pnpm -r test",
+    "typecheck": "pnpm --filter @shelf-sync/shared build && pnpm -r typecheck",
+    "db:generate": "pnpm --filter @shelf-sync/api db:generate",
+    "db:migrate": "pnpm --filter @shelf-sync/api db:migrate"
+  }
+}
