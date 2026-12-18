@@ -12,6 +12,9 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
+    "@aws-sdk/s3-presigned-post": "^3.1192.0",
+    "@aws-sdk/s3-request-presigner": "^3.1192.0",
     "@clerk/backend": "^3.39.1",
     "@nestjs/common": "^11.0.10",
     "@nestjs/core": "^11.0.10",
@@ -23,6 +26,7 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.39.3",
+    "files-sdk": "^3.2.2",
     "pg": "^8.13.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
@@ -32,6 +36,7 @@
     "@nestjs/cli": "^11.0.4",
     "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.13.1",
     "@types/pg": "^8.11.11",
     "drizzle-kit": "^0.30.4",

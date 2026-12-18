@@ -14,7 +14,7 @@
 | **Database** | **Neon Lakebase Postgres** (`pg` Pool + Drizzle ORM) | Pooled `DATABASE_URL_APP_USER`/`DATABASE_URL` for runtime; direct `DATABASE_URL_UNPOOLED` for migrations; Neon branches (`dev`, `production`) | Phase 0–1 ✅ |
 | **Auth & Multi-Tenant RBAC** | **Clerk** (`@clerk/clerk-react` + `@clerk/backend`) | Sign-in/up, **Organizations** (1 Org = 1 Shop Tenant), **Custom POS Roles & Permissions** (`owner`, `manager`, `cashier`), staff email invites, drop-in React UI, Bearer JWT verification in NestJS | Phase 1 ✅ |
 | **Rate Limiting & Caching** | **Upstash Redis** (`@upstash/ratelimit` + `@upstash/redis`) | Serverless HTTP rate limiting and hot-read caching (keeps Neon able to scale to zero) | Phase 1 ✅ (wiring) |
-| **File Storage** | **Neon Object Storage** (S3-compatible, branches with DB) | Shop logos, product images, and exported statement/invoice PDFs | Phase 2 |
+| **File Storage** | **Neon Object Storage** (S3-compatible, branches with DB) | Shop logos, product images (`pos-assets` private bucket via `files-sdk/neon`), and exported statement/invoice PDFs | Phase 2 ✅ |
 | **Transactional Email** | **Resend** + React Email | Invoice/statement emails, low-stock alerts (Clerk handles auth & invite emails) | Phase 3 / 4 |
 | **Error Monitoring** | **Sentry** (`@sentry/nestjs` + `@sentry/react`) | Full-stack error tracking & source-mapped stack traces before launch | Phase 4 |
 
@@ -41,6 +41,6 @@
 
 - **Phase 0 — Monorepo & Neon Postgres Setup** ✅
 - **Phase 1 — Clerk Auth/RBAC, Non-Bypass RLS, Onboarding & Upstash Rate Limiting** ✅
-- **Phase 2 — Catalog, Parties, Safes, Concurrency Locks & Neon Object Storage**
+- **Phase 2 — Catalog, Parties, Safes, Concurrency Locks & Neon Object Storage** ✅
 - **Phase 3 — Sales, Purchases, Returns, Resend Emails & 5-Equation Reconciliation**
 - **Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring**

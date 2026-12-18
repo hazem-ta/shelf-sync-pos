@@ -17,6 +17,8 @@ Copy `.env.example` or pull Neon variables directly with `neon env pull`:
 | `CLERK_PUBLISHABLE_KEY` | `apps/api` | Optional metadata reference |
 | `VITE_CLERK_PUBLISHABLE_KEY` | `apps/web` | Enables `<ClerkProvider>`, `<SignIn />`, `<OrganizationSwitcher />`, `<UserButton />` |
 | `UPSTASH_REDIS_REST_URL` / `TOKEN` | `apps/api` | Optional in local dev; enables distributed sliding-window rate limiting (`RateLimitGuard`) |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` / `AWS_REGION` | `apps/api` | Pulled automatically by `neon deploy` / `neon env pull` for the branch-scoped `"pos-assets"` Neon Object Storage bucket |
+| `NEON_STORAGE_BUCKET` | `apps/api` | Defaults to `pos-assets` (declared in root `neon.ts`) |
 
 ## 3. Neon Branch-First Development Workflow
 ```powershell
@@ -25,6 +27,10 @@ neon checkout dev --create
 
 # Create least-privilege non-bypass app_user role on a new branch
 neon roles create --name app_user --access read_write --branch dev
+
+# Provision/reconcile Neon Object Storage bucket (`pos-assets`) and pull AWS_* env vars
+neon config plan
+neon deploy
 
 # Generate and apply Drizzle migrations (uses DATABASE_URL_UNPOOLED)
 pnpm db:generate

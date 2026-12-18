@@ -1,5 +1,53 @@
 const DATE_INPUT_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+export const DEFAULT_TIMEZONE = 'Africa/Cairo';
+
+export function isValidTimeZone(tz: string): boolean {
+  if (typeof tz !== 'string' || !tz.trim()) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function todayInputInTz(
+  timeZone: string = DEFAULT_TIMEZONE,
+  date: Date = new Date(),
+): string {
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const resolvedTz = isValidTimeZone(timeZone)
+    ? timeZone.trim()
+    : DEFAULT_TIMEZONE;
+  const formatted = new Intl.DateTimeFormat('en-CA', {
+    timeZone: resolvedTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+
+  if (DATE_INPUT_RE.test(formatted)) {
+    return formatted;
+  }
+
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: resolvedTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === 'year')?.value ?? '0000';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -86,14 +134,18 @@ export function isValidDateInput(value: unknown): boolean {
 
 /**
  * Returns true if the given date represents a calendar date strictly after today.
+ * When `timeZone` is provided, evaluates against that IANA timezone.
  */
-export function isFutureDate(value: unknown): boolean {
-  const today = todayInput();
+export function isFutureDate(value: unknown, timeZone?: string): boolean {
+  const today = timeZone ? todayInputInTz(timeZone) : todayInput();
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
       return false;
     }
-    return formatDate(value) > today;
+    const candidate = timeZone
+      ? todayInputInTz(timeZone, value)
+      : formatDate(value);
+    return candidate > today;
   }
   if (typeof value !== 'string' || !isValidDateInput(value)) {
     return false;

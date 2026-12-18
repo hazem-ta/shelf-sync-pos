@@ -31,11 +31,12 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { fetchHealth, fetchTenantContext } from '@/lib/api';
 import { isClerkConfigured } from '@/lib/clerk';
+import { TenantSessionProvider } from '@/lib/tenant-session';
 import { cn } from '@/lib/utils';
 
 export type NavPath =
@@ -101,9 +102,20 @@ function ClerkHeaderAuth() {
 interface AppShellViewProps {
   tenantContext?: TenantContextResponse;
   showClerkAuth: boolean;
+  isSignedIn: boolean;
+  orgId: string | null;
+  getToken: () => Promise<string | null>;
+  isLoadingContext: boolean;
 }
 
-function AppShellView({ tenantContext, showClerkAuth }: AppShellViewProps) {
+function AppShellView({
+  tenantContext,
+  showClerkAuth,
+  isSignedIn,
+  orgId,
+  getToken,
+  isLoadingContext,
+}: AppShellViewProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
@@ -133,39 +145,55 @@ function AppShellView({ tenantContext, showClerkAuth }: AppShellViewProps) {
   const needsOnboarding = tenantContext ? !tenantContext.tenant.onboardingCompleted : false;
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
-      {mobileMenuOpen ? (
-        <div
-          className="fixed inset-0 z-40 bg-foreground/30 backdrop-blur-sm lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-hidden="true"
-        />
-      ) : null}
-
-      <aside
-        className={cn(
-          'fixed inset-y-0 right-0 z-50 w-64 shrink-0 border-l border-border bg-card flex flex-col transition-transform duration-200 lg:static lg:translate-x-0',
-          mobileMenuOpen ? 'translate-x-0' : 'translate-x-full',
-        )}
-      >
-        <div className="flex h-16 items-center justify-between border-b border-border px-4">
-          <Link
-            to="/"
+    <TenantSessionProvider
+      clerkConfigured={showClerkAuth}
+      isSignedIn={isSignedIn}
+      orgId={orgId}
+      getToken={getToken}
+      tenantContext={tenantContext}
+      isLoadingContext={isLoadingContext}
+    >
+      <div className="min-h-screen bg-background text-foreground flex">
+        {mobileMenuOpen ? (
+          <div
+            className="no-print fixed inset-0 z-40 bg-foreground/30 backdrop-blur-sm lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 font-bold text-foreground"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Store className="h-5 w-5" />
-            </span>
-            <span className="leading-tight">
-              <span className="block text-base">
-                {tenantContext?.settings.shopName || 'Shelf Sync'}
+            aria-hidden="true"
+          />
+        ) : null}
+
+        <aside
+          className={cn(
+            'no-print fixed inset-y-0 right-0 z-50 w-64 shrink-0 border-l border-border bg-card flex flex-col transition-transform duration-200 lg:static lg:translate-x-0',
+            mobileMenuOpen ? 'translate-x-0' : 'translate-x-full',
+          )}
+        >
+          <div className="flex h-16 items-center justify-between border-b border-border px-4">
+            <Link
+              to="/"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-2.5 font-bold text-foreground"
+            >
+              {tenantContext?.settings.logoUrl ? (
+                <img
+                  src={tenantContext.settings.logoUrl}
+                  alt={tenantContext.settings.shopName || 'شعار المتجر'}
+                  className="h-9 w-9 rounded-lg border border-border object-cover"
+                />
+              ) : (
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <Store className="h-5 w-5" />
+                </span>
+              )}
+              <span className="leading-tight">
+                <span className="block text-base">
+                  {tenantContext?.settings.shopName || 'Shelf Sync'}
+                </span>
+                <span className="block text-xs font-normal text-muted-foreground">
+                  نظام نقاط البيع السحابي
+                </span>
               </span>
-              <span className="block text-xs font-normal text-muted-foreground">
-                نظام نقاط البيع السحابي
-              </span>
-            </span>
-          </Link>
+            </Link>
 
           <Button
             variant="ghost"
@@ -234,7 +262,7 @@ function AppShellView({ tenantContext, showClerkAuth }: AppShellViewProps) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur lg:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur lg:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
@@ -269,23 +297,25 @@ function AppShellView({ tenantContext, showClerkAuth }: AppShellViewProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 p-4 lg:p-6 print:p-0">
+          <div className="mx-auto max-w-6xl print:max-w-none">
             <Outlet />
           </div>
         </main>
       </div>
     </div>
+    </TenantSessionProvider>
   );
 }
 
 function ClerkAwareAppShell() {
   const { isSignedIn, orgId, getToken } = useAuth();
+  const resolveToken = useCallback(async () => (await getToken()) ?? null, [getToken]);
 
   const tenantQuery = useQuery({
     queryKey: ['tenant-context', orgId],
     queryFn: async () => {
-      const token = await getToken();
+      const token = await resolveToken();
       if (!token) {
         throw new Error('لم يتم العثور على رمز الجلسة');
       }
@@ -295,13 +325,32 @@ function ClerkAwareAppShell() {
     retry: 1,
   });
 
-  return <AppShellView tenantContext={tenantQuery.data} showClerkAuth />;
+  return (
+    <AppShellView
+      tenantContext={tenantQuery.data}
+      showClerkAuth
+      isSignedIn={Boolean(isSignedIn)}
+      orgId={orgId ?? null}
+      getToken={resolveToken}
+      isLoadingContext={tenantQuery.isLoading}
+    />
+  );
 }
+
+const NOOP_GET_TOKEN = async () => null;
 
 export function AppShell() {
   if (isClerkConfigured) {
     return <ClerkAwareAppShell />;
   }
 
-  return <AppShellView showClerkAuth={false} />;
+  return (
+    <AppShellView
+      showClerkAuth={false}
+      isSignedIn={false}
+      orgId={null}
+      getToken={NOOP_GET_TOKEN}
+      isLoadingContext={false}
+    />
+  );
 }

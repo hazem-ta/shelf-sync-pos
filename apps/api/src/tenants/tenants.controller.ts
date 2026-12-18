@@ -14,19 +14,20 @@ import type { AuthenticatedRequest } from '../auth/auth.types';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
+import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { TenantGuard } from './tenant.guard';
 import { TenantsService } from './tenants.service';
 
 @ApiTags('tenants')
 @ApiBearerAuth()
 @Controller('tenants')
+@UseGuards(ClerkAuthGuard, TenantGuard, RateLimitGuard)
 export class TenantsController {
   constructor(
     @Inject(TenantsService) private readonly tenantsService: TenantsService,
   ) {}
 
   @Get('me')
-  @UseGuards(ClerkAuthGuard, TenantGuard)
   async getMe(
     @Req() req: AuthenticatedRequest,
   ): Promise<TenantContextResponse> {
@@ -34,7 +35,7 @@ export class TenantsController {
   }
 
   @Post('onboarding')
-  @UseGuards(ClerkAuthGuard, TenantGuard, PermissionsGuard)
+  @UseGuards(PermissionsGuard)
   @RequirePermissions('settings:manage')
   async completeOnboarding(
     @Req() req: AuthenticatedRequest,
@@ -48,7 +49,7 @@ export class TenantsController {
   }
 
   @Patch('settings')
-  @UseGuards(ClerkAuthGuard, TenantGuard, PermissionsGuard)
+  @UseGuards(PermissionsGuard)
   @RequirePermissions('settings:manage')
   async updateSettings(
     @Req() req: AuthenticatedRequest,

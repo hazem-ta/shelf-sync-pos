@@ -60,6 +60,23 @@ const envSchema = z
       emptyStringToUndefined,
       z.string().optional(),
     ),
+    AWS_ACCESS_KEY_ID: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    AWS_SECRET_ACCESS_KEY: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    AWS_ENDPOINT_URL_S3: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    AWS_REGION: z.preprocess(emptyStringToUndefined, z.string().optional()),
+    NEON_STORAGE_BUCKET: z.preprocess(
+      emptyStringToUndefined,
+      z.string().default('pos-assets'),
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== 'production') {
@@ -92,6 +109,11 @@ export interface AppEnv {
   CLERK_PUBLISHABLE_KEY?: string;
   UPSTASH_REDIS_REST_URL?: string;
   UPSTASH_REDIS_REST_TOKEN?: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  AWS_ENDPOINT_URL_S3?: string;
+  AWS_REGION?: string;
+  NEON_STORAGE_BUCKET: string;
 }
 
 export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
@@ -112,5 +134,10 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     CLERK_PUBLISHABLE_KEY: parsed.CLERK_PUBLISHABLE_KEY,
     UPSTASH_REDIS_REST_URL: parsed.UPSTASH_REDIS_REST_URL,
     UPSTASH_REDIS_REST_TOKEN: parsed.UPSTASH_REDIS_REST_TOKEN,
+    AWS_ACCESS_KEY_ID: parsed.AWS_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY: parsed.AWS_SECRET_ACCESS_KEY,
+    AWS_ENDPOINT_URL_S3: parsed.AWS_ENDPOINT_URL_S3,
+    AWS_REGION: parsed.AWS_REGION,
+    NEON_STORAGE_BUCKET: parsed.NEON_STORAGE_BUCKET,
   };
 }

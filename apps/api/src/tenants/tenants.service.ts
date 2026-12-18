@@ -6,8 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  BUSINESS_PRESET_DEFINITIONS,
   type BusinessPreset,
   completeOnboardingSchema,
+  normalizeName,
   type PlanStatus,
   type PlanTier,
   type PrintFormat,
@@ -18,11 +20,15 @@ import { eq } from 'drizzle-orm';
 import type { AuthContext } from '../auth/auth.types';
 import { DatabaseService } from '../database/database.service';
 import {
+  categories,
   type Tenant,
   type TenantSettings,
   tenants,
   tenantSettings,
+  units,
 } from '../database/schema';
+import { BalanceService } from '../domain/balance.service';
+import { StorageService } from '../storage/storage.service';
 
 function deriveSlugFromClerkOrgId(clerkOrgId: string): string {
   const cleaned = clerkOrgId
@@ -38,6 +44,8 @@ function deriveSlugFromClerkOrgId(clerkOrgId: string): string {
 export class TenantsService {
   constructor(
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
+    @Inject(BalanceService) private readonly balanceService: BalanceService,
+    @Inject(StorageService) private readonly storageService: StorageService,
   ) {}
 
   async resolveOrProvisionByClerkOrg(
@@ -166,6 +174,7 @@ export class TenantsService {
 
     const input = parsed.data;
     const now = new Date();
+    const presetDef = BUSINESS_PRESET_DEFINITIONS[input.businessPreset];
 
     return this.databaseService.withTenant(tenantId, async (tx) => {
       const [updatedTenant] = await tx
@@ -215,6 +224,37 @@ export class TenantsService {
         })
         .returning();
 
+      if (presetDef.defaultCategories.length > 0) {
+        await tx
+          .insert(categories)
+          .values(
+            presetDef.defaultCategories.map((name, index) => ({
+              tenantId,
+              name,
+              normalizedName: normalizeName(name),
+              sortOrder: index,
+            })),
+          )
+          .onConflictDoNothing({
+            target: [categories.tenantId, categories.normalizedName],
+          });
+      }
+
+      if (presetDef.defaultUnits.length > 0) {
+        await tx
+          .insert(units)
+          .values(
+            presetDef.defaultUnits.map((name) => ({
+              tenantId,
+              name,
+              normalizedName: normalizeName(name),
+            })),
+          )
+          .onConflictDoNothing({
+            target: [units.tenantId, units.normalizedName],
+          });
+      }
+
       return this.formatTenantContext(updatedTenant, updatedSettings, auth);
     });
   }
@@ -235,7 +275,28 @@ export class TenantsService {
     const input = parsed.data;
     const now = new Date();
 
+    if (input.logoObjectKey !== undefined && input.logoObjectKey !== null) {
+      this.storageService.assertKeyBelongsToTenant(
+        tenantId,
+        input.logoObjectKey,
+        'logos',
+      );
+    }
+
     return this.databaseService.withTenant(tenantId, async (tx) => {
+      if (input.cardSafeEnabled === false) {
+        await this.balanceService.lockSafes(tx, tenantId);
+        const balances = await this.balanceService.computeSafeBalances(
+          tx,
+          tenantId,
+        );
+        if (balances.card !== 0) {
+          throw new BadRequestException(
+            'لا يمكن تعطيل خزنة البطاقات طالما يوجد بها رصيد حالي',
+          );
+        }
+      }
+
       let tenant: Tenant | undefined;
 
       if (input.shopName !== undefined || input.businessPreset !== undefined) {
@@ -276,6 +337,8 @@ export class TenantsService {
         settingsPatch.shopAddress = input.shopAddress;
       if (input.shopPhone !== undefined)
         settingsPatch.shopPhone = input.shopPhone;
+      if (input.logoObjectKey !== undefined)
+        settingsPatch.logoObjectKey = input.logoObjectKey;
       if (input.timezone !== undefined) settingsPatch.timezone = input.timezone;
       if (input.currencyCode !== undefined)
         settingsPatch.currencyCode = input.currencyCode;
@@ -287,6 +350,8 @@ export class TenantsService {
         settingsPatch.taxEnabled = input.taxEnabled;
       if (input.taxRateBps !== undefined)
         settingsPatch.taxRateBps = input.taxRateBps;
+      if (input.cardSafeEnabled !== undefined)
+        settingsPatch.cardSafeEnabled = input.cardSafeEnabled;
 
       const [updatedSettings] = await tx
         .update(tenantSettings)
@@ -302,11 +367,17 @@ export class TenantsService {
     });
   }
 
-  private formatTenantContext(
+  private async formatTenantContext(
     tenant: Tenant,
     settings: TenantSettings,
     auth: AuthContext,
-  ): TenantContextResponse {
+  ): Promise<TenantContextResponse> {
+    const canManageSafes = auth.permissions.has('safes:manage');
+    const logoUrl = await this.storageService.getPresignedUrl(
+      tenant.id,
+      settings.logoObjectKey,
+    );
+
     return {
       user: {
         id: auth.userId,
@@ -327,11 +398,19 @@ export class TenantsService {
         shopName: settings.shopName,
         shopAddress: settings.shopAddress,
         shopPhone: settings.shopPhone,
+        logoObjectKey: settings.logoObjectKey ?? null,
+        logoUrl,
         timezone: settings.timezone,
         currencyCode: settings.currencyCode,
         currencyLabel: settings.currencyLabel,
         taxEnabled: settings.taxEnabled,
         taxRateBps: settings.taxRateBps,
+        cardSafeEnabled: settings.cardSafeEnabled,
+        openingCashBalance: canManageSafes ? settings.openingCashBalance : 0,
+        openingWalletBalance: canManageSafes
+          ? settings.openingWalletBalance
+          : 0,
+        openingCardBalance: canManageSafes ? settings.openingCardBalance : 0,
         printFormat: settings.printFormat as PrintFormat,
         openingStockDone: settings.openingStockDone,
         nextInvoiceSerial: settings.nextInvoiceSerial,
