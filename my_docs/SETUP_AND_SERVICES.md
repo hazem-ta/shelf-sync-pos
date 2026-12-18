@@ -1,0 +1,53 @@
+# Developer Setup & Managed Services Guide
+
+## 1. Prerequisites
+- **Node.js 22+** and **pnpm 9+**
+- **Neon CLI** (`npm i -g neon@latest`, authenticated via `neon login`)
+- A free **Clerk** application (for live browser sign-in & organization switching)
+
+## 2. Environment Variables (`.env.local`)
+Copy `.env.example` or pull Neon variables directly with `neon env pull`:
+
+| Variable | Used By | Notes |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | `apps/api` | Pooled Neon connection string (`-pooler`) |
+| `DATABASE_URL_APP_USER` | `apps/api` | Pooled Neon connection string for least-privilege `app_user` (enforces PostgreSQL RLS; preferred at runtime over `DATABASE_URL`) |
+| `DATABASE_URL_UNPOOLED` | `apps/api` (`drizzle-kit`) | Direct (non-pooled) Neon connection string for schema migrations |
+| `CLERK_SECRET_KEY` | `apps/api` | Verifies Clerk Bearer JWTs via `@clerk/backend` |
+| `CLERK_PUBLISHABLE_KEY` | `apps/api` | Optional metadata reference |
+| `VITE_CLERK_PUBLISHABLE_KEY` | `apps/web` | Enables `<ClerkProvider>`, `<SignIn />`, `<OrganizationSwitcher />`, `<UserButton />` |
+| `UPSTASH_REDIS_REST_URL` / `TOKEN` | `apps/api` | Optional in local dev; enables distributed sliding-window rate limiting (`RateLimitGuard`) |
+
+## 3. Neon Branch-First Development Workflow
+```powershell
+# Switch to or create a feature branch (pulls env vars into .env.local automatically)
+neon checkout dev --create
+
+# Create least-privilege non-bypass app_user role on a new branch
+neon roles create --name app_user --access read_write --branch dev
+
+# Generate and apply Drizzle migrations (uses DATABASE_URL_UNPOOLED)
+pnpm db:generate
+pnpm db:migrate
+
+# Run live Neon PostgreSQL RLS isolation tests
+$env:RUN_DB_TESTS='1'; pnpm --filter @shelf-sync/api test
+```
+
+## 4. Clerk Organizations & Custom POS Roles Setup
+In your Clerk Dashboard:
+1. Enable **Organizations**.
+2. Define custom organization roles matching `packages/shared/src/rbac.ts`:
+   - `org:owner` (full POS & settings permissions)
+   - `org:manager` (`pos:sell`, `catalog:read`, `catalog:manage`, `purchases:manage`, `returns:manage`, `parties:read`, `parties:manage`, `safes:expenses`, `reports:operational`)
+   - `org:cashier` (`pos:sell`, `catalog:read`, `parties:read`)
+3. Add `CLERK_SECRET_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` to `.env.local`.
+
+## 5. Common Commands
+```powershell
+pnpm install          # Install workspace dependencies
+pnpm dev              # Start NestJS API (:4000) and Vite Web (:5173)
+pnpm test             # Run unit tests across shared, api, web
+pnpm typecheck        # TypeScript check across all packages
+pnpm build            # Build shared -> api -> web
+```

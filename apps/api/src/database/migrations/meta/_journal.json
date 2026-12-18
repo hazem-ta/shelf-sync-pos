@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797546363077,
+      "tag": "0000_lovely_menace",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797563568141,
+      "tag": "0001_productive_misty_knight",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797563586640,
+      "tag": "0002_enable_rls_policies",
+      "breakpoints": true
+    }
+  ]
+}

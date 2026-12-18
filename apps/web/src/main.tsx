@@ -1,7 +1,9 @@
+import { ClerkProvider } from '@clerk/clerk-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from '@/lib/clerk';
 import { router } from '@/router';
 import '@/styles/globals.css';
 
@@ -20,10 +22,20 @@ if (!rootElement) {
   throw new Error('Root element #root not found');
 }
 
+const appContent = (
+  <QueryClientProvider client={queryClient}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>
+);
+
 createRoot(rootElement).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    {isClerkConfigured ? (
+      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/sign-in">
+        {appContent}
+      </ClerkProvider>
+    ) : (
+      appContent
+    )}
   </StrictMode>,
 );

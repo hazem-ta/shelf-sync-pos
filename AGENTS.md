@@ -5,13 +5,20 @@ Multi-tenant Cloud SaaS POS & shop-management platform (`shelf-sync-pos`). Arabi
 ## Read first
 
 - `CLAUDE.md` — general working rules.
+- `my_docs/ARCHITECTURE.md` & `my_docs/PROJECT_DOCS.md` — SaaS architecture, managed services stack, and product specification.
 - `.agents/skills/business-domain-engineering/SKILL.md` — mandatory rules for money, quantities, balances, transactions, and reconciliation.
+- `.agents/skills/saas-pos-architecture/SKILL.md` — Clerk Auth/RBAC, Neon RLS (`app_user`), and PostgreSQL concurrency conventions.
 
 ## Stack & Workspace Layout
 
 - `packages/shared` (`@shelf-sync/shared`) — shared TypeScript + Zod schemas, enums, integer piastre money helpers, whole-integer quantity math, and Arabic phone/name/date helpers.
-- `apps/api` (`@shelf-sync/api`) — NestJS REST API + Swagger (`/docs`), Drizzle ORM + PostgreSQL (Neon/Supabase in production, Docker Compose locally), Row-Level Security (`FORCE ROW LEVEL SECURITY` via `withTenant`).
+- `apps/api` (`@shelf-sync/api`) — NestJS REST API + Swagger (`/docs`), Drizzle ORM + Neon Lakebase Postgres (pooled `DATABASE_URL` for runtime, direct `DATABASE_URL_UNPOOLED` for migrations), Row-Level Security (`FORCE ROW LEVEL SECURITY` via `withTenant` + non-bypass `app_user` role).
 - `apps/web` (`@shelf-sync/web`) — React + Vite + TanStack Router + TanStack Query + Tailwind CSS + shadcn/ui (Arabic RTL).
+- **Managed Services:** Clerk (Auth, Organizations, Custom POS RBAC), Neon Object Storage (files/logos), Upstash Redis (rate limiting & caching), Resend (transactional email), Sentry (error monitoring).
+
+## Build vs. Buy Rule
+
+- **Prefer Established Managed Services:** Before planning or implementing any non-core infrastructure capability (auth, RBAC, storage, email, rate limiting, queues, monitoring, billing), search online for established production services that solve it and propose the best options before writing custom code.
 
 ## Commands
 

@@ -6,6 +6,6 @@ coverage/
 .env.*.local
 .turbo/
 data/
-my_docs/
 *.log
 *.tsbuildinfo
+.neon

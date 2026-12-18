@@ -3,9 +3,6 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-const DEV_ONLY_JWT_ACCESS_SECRET = 'dev-only-jwt-access-secret-shelf-sync';
-const DEV_ONLY_JWT_REFRESH_SECRET = 'dev-only-jwt-refresh-secret-shelf-sync';
-
 let envLoaded = false;
 
 function loadDotenvFiles(): void {
@@ -15,8 +12,11 @@ function loadDotenvFiles(): void {
   envLoaded = true;
 
   const candidates = [
+    path.resolve(process.cwd(), '.env.local'),
     path.resolve(process.cwd(), '.env'),
+    path.resolve(__dirname, '../../.env.local'),
     path.resolve(__dirname, '../../.env'),
+    path.resolve(__dirname, '../../../../.env.local'),
     path.resolve(__dirname, '../../../../.env'),
   ];
 
@@ -36,38 +36,47 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_ORIGIN: z.string().default('http://localhost:5173'),
     DATABASE_URL: z.preprocess(emptyStringToUndefined, z.string().optional()),
-    JWT_ACCESS_SECRET: z.preprocess(
+    DATABASE_URL_UNPOOLED: z.preprocess(
       emptyStringToUndefined,
-      z.string().min(16).optional(),
+      z.string().optional(),
     ),
-    JWT_REFRESH_SECRET: z.preprocess(
+    DATABASE_URL_APP_USER: z.preprocess(
       emptyStringToUndefined,
-      z.string().min(16).optional(),
+      z.string().optional(),
+    ),
+    CLERK_SECRET_KEY: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    CLERK_PUBLISHABLE_KEY: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    UPSTASH_REDIS_REST_URL: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    UPSTASH_REDIS_REST_TOKEN: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
     ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== 'production') {
       return;
     }
-    if (!data.DATABASE_URL) {
+    if (!data.DATABASE_URL && !data.DATABASE_URL_APP_USER) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['DATABASE_URL'],
-        message: 'DATABASE_URL is required in production',
+        message: 'DATABASE_URL or DATABASE_URL_APP_USER is required in production',
       });
     }
-    if (!data.JWT_ACCESS_SECRET) {
+    if (!data.CLERK_SECRET_KEY) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['JWT_ACCESS_SECRET'],
-        message: 'JWT_ACCESS_SECRET is required in production',
-      });
-    }
-    if (!data.JWT_REFRESH_SECRET) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['JWT_REFRESH_SECRET'],
-        message: 'JWT_REFRESH_SECRET is required in production',
+        path: ['CLERK_SECRET_KEY'],
+        message: 'CLERK_SECRET_KEY is required in production',
       });
     }
   });
@@ -77,8 +86,12 @@ export interface AppEnv {
   PORT: number;
   WEB_ORIGIN: string;
   DATABASE_URL?: string;
-  JWT_ACCESS_SECRET: string;
-  JWT_REFRESH_SECRET: string;
+  DATABASE_URL_UNPOOLED?: string;
+  DATABASE_URL_APP_USER?: string;
+  CLERK_SECRET_KEY?: string;
+  CLERK_PUBLISHABLE_KEY?: string;
+  UPSTASH_REDIS_REST_URL?: string;
+  UPSTASH_REDIS_REST_TOKEN?: string;
 }
 
 export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
@@ -93,7 +106,11 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     PORT: parsed.PORT,
     WEB_ORIGIN: parsed.WEB_ORIGIN,
     DATABASE_URL: parsed.DATABASE_URL,
-    JWT_ACCESS_SECRET: parsed.JWT_ACCESS_SECRET ?? DEV_ONLY_JWT_ACCESS_SECRET,
-    JWT_REFRESH_SECRET: parsed.JWT_REFRESH_SECRET ?? DEV_ONLY_JWT_REFRESH_SECRET,
+    DATABASE_URL_UNPOOLED: parsed.DATABASE_URL_UNPOOLED,
+    DATABASE_URL_APP_USER: parsed.DATABASE_URL_APP_USER,
+    CLERK_SECRET_KEY: parsed.CLERK_SECRET_KEY,
+    CLERK_PUBLISHABLE_KEY: parsed.CLERK_PUBLISHABLE_KEY,
+    UPSTASH_REDIS_REST_URL: parsed.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: parsed.UPSTASH_REDIS_REST_TOKEN,
   };
 }

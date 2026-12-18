@@ -1,4 +1,15 @@
-import { useState } from 'react';
+import {
+  OrganizationSwitcher,
+  SignedIn,
+  SignedOut,
+  UserButton,
+  useAuth,
+} from '@clerk/clerk-react';
+import {
+  resolvePermissions,
+  type PosPermission,
+  type TenantContextResponse,
+} from '@shelf-sync/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import {
@@ -6,11 +17,13 @@ import {
   Building2,
   Clock,
   LayoutDashboard,
+  LogIn,
   Menu,
   Package,
   Receipt,
   Settings,
   ShoppingCart,
+  Sparkles,
   Store,
   Truck,
   Users,
@@ -18,9 +31,11 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { fetchHealth } from '@/lib/api';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { fetchHealth, fetchTenantContext } from '@/lib/api';
+import { isClerkConfigured } from '@/lib/clerk';
 import { cn } from '@/lib/utils';
 
 export type NavPath =
@@ -40,23 +55,55 @@ interface NavItem {
   to: NavPath;
   label: string;
   icon: LucideIcon;
+  requiredPermission?: PosPermission;
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'الرئيسية', icon: LayoutDashboard },
-  { to: '/pos', label: 'نقطة البيع', icon: ShoppingCart },
-  { to: '/sales', label: 'فواتير البيع', icon: Receipt },
-  { to: '/purchases', label: 'المشتريات', icon: Truck },
-  { to: '/products', label: 'المنتجات', icon: Package },
-  { to: '/customers', label: 'العملاء', icon: Users },
-  { to: '/suppliers', label: 'الموردين', icon: Building2 },
-  { to: '/safes', label: 'الخزن والمصاريف', icon: Wallet },
-  { to: '/shifts', label: 'الورديات', icon: Clock },
-  { to: '/reports', label: 'التقارير', icon: BarChart3 },
-  { to: '/settings', label: 'الإعدادات', icon: Settings },
+  { to: '/pos', label: 'نقطة البيع', icon: ShoppingCart, requiredPermission: 'pos:sell' },
+  { to: '/sales', label: 'فواتير البيع', icon: Receipt, requiredPermission: 'pos:sell' },
+  { to: '/purchases', label: 'المشتريات', icon: Truck, requiredPermission: 'purchases:manage' },
+  { to: '/products', label: 'المنتجات', icon: Package, requiredPermission: 'catalog:read' },
+  { to: '/customers', label: 'العملاء', icon: Users, requiredPermission: 'parties:read' },
+  { to: '/suppliers', label: 'الموردين', icon: Building2, requiredPermission: 'parties:read' },
+  { to: '/safes', label: 'الخزن والمصاريف', icon: Wallet, requiredPermission: 'safes:expenses' },
+  { to: '/shifts', label: 'الورديات', icon: Clock, requiredPermission: 'pos:sell' },
+  { to: '/reports', label: 'التقارير', icon: BarChart3, requiredPermission: 'reports:operational' },
+  { to: '/settings', label: 'الإعدادات', icon: Settings, requiredPermission: 'settings:manage' },
 ];
 
-export function AppShell() {
+const EXTRA_ROUTE_TITLES: Record<string, string> = {
+  '/onboarding': 'إعداد المتجر',
+  '/sign-in': 'تسجيل الدخول',
+};
+
+function ClerkHeaderAuth() {
+  return (
+    <div className="flex items-center gap-2">
+      <SignedIn>
+        <OrganizationSwitcher
+          hidePersonal
+          afterCreateOrganizationUrl="/onboarding"
+          afterSelectOrganizationUrl="/"
+        />
+        <UserButton />
+      </SignedIn>
+      <SignedOut>
+        <Link to="/sign-in" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+          <LogIn className="h-4 w-4" />
+          تسجيل الدخول
+        </Link>
+      </SignedOut>
+    </div>
+  );
+}
+
+interface AppShellViewProps {
+  tenantContext?: TenantContextResponse;
+  showClerkAuth: boolean;
+}
+
+function AppShellView({ tenantContext, showClerkAuth }: AppShellViewProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
@@ -67,8 +114,23 @@ export function AppShell() {
     retry: 1,
   });
 
+  const effectivePermissions = tenantContext
+    ? resolvePermissions(tenantContext.user.role, tenantContext.user.permissions)
+    : null;
+
+  const visibleNavItems = effectivePermissions
+    ? NAV_ITEMS.filter(
+        (item) => !item.requiredPermission || effectivePermissions.has(item.requiredPermission),
+      )
+    : NAV_ITEMS;
+
   const isHealthy = healthQuery.isSuccess && healthQuery.data?.status === 'ok';
-  const currentTitle = NAV_ITEMS.find((item) => item.to === pathname)?.label ?? 'الرئيسية';
+  const currentTitle =
+    NAV_ITEMS.find((item) => item.to === pathname)?.label ??
+    EXTRA_ROUTE_TITLES[pathname] ??
+    'الرئيسية';
+
+  const needsOnboarding = tenantContext ? !tenantContext.tenant.onboardingCompleted : false;
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
@@ -96,7 +158,9 @@ export function AppShell() {
               <Store className="h-5 w-5" />
             </span>
             <span className="leading-tight">
-              <span className="block text-base">Shelf Sync</span>
+              <span className="block text-base">
+                {tenantContext?.settings.shopName || 'Shelf Sync'}
+              </span>
               <span className="block text-xs font-normal text-muted-foreground">
                 نظام نقاط البيع السحابي
               </span>
@@ -115,7 +179,7 @@ export function AppShell() {
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1" aria-label="التنقل الرئيسي">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.to;
 
@@ -138,14 +202,39 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="border-t border-border p-4 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">بيئة متعددة المستأجرين</p>
-          <p className="mt-0.5">حسابات القروش الصحيحة و RLS</p>
+        <div className="border-t border-border p-3 space-y-3">
+          <Link
+            to="/onboarding"
+            onClick={() => setMobileMenuOpen(false)}
+            className={cn(
+              'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+              pathname === '/onboarding'
+                ? 'border-primary bg-primary text-primary-foreground'
+                : needsOnboarding
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-border bg-muted/40 text-foreground hover:bg-secondary',
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span>إعداد المتجر</span>
+            </span>
+            {needsOnboarding ? (
+              <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                مطلوب
+              </Badge>
+            ) : null}
+          </Link>
+
+          <div className="px-1 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">بيئة متعددة المستأجرين</p>
+            <p className="mt-0.5">حسابات القروش الصحيحة و RLS</p>
+          </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur lg:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur lg:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
@@ -161,7 +250,9 @@ export function AppShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {showClerkAuth ? <ClerkHeaderAuth /> : null}
+
             {healthQuery.isLoading ? (
               <Badge variant="warning">جاري فحص الخادم...</Badge>
             ) : isHealthy ? (
@@ -186,4 +277,31 @@ export function AppShell() {
       </div>
     </div>
   );
+}
+
+function ClerkAwareAppShell() {
+  const { isSignedIn, orgId, getToken } = useAuth();
+
+  const tenantQuery = useQuery({
+    queryKey: ['tenant-context', orgId],
+    queryFn: async () => {
+      const token = await getToken();
+      if (!token) {
+        throw new Error('لم يتم العثور على رمز الجلسة');
+      }
+      return fetchTenantContext(token);
+    },
+    enabled: Boolean(isSignedIn && orgId),
+    retry: 1,
+  });
+
+  return <AppShellView tenantContext={tenantQuery.data} showClerkAuth />;
+}
+
+export function AppShell() {
+  if (isClerkConfigured) {
+    return <ClerkAwareAppShell />;
+  }
+
+  return <AppShellView showClerkAuth={false} />;
 }

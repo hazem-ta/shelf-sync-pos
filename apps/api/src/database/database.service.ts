@@ -38,16 +38,22 @@ export class DatabaseService implements OnModuleDestroy {
       return;
     }
 
+    const env = loadEnv();
     const databaseUrl =
       options && 'databaseUrl' in options
         ? options.databaseUrl
-        : loadEnv().DATABASE_URL;
+        : (env.DATABASE_URL_APP_USER ?? env.DATABASE_URL);
 
     if (!databaseUrl) {
       return;
     }
 
-    this.pool = new Pool({ connectionString: databaseUrl });
+    this.pool = new Pool({
+      connectionString: databaseUrl,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
     this.db = drizzle(this.pool, { schema });
   }
 
@@ -55,6 +61,13 @@ export class DatabaseService implements OnModuleDestroy {
     if (this.pool) {
       await this.pool.end();
     }
+  }
+
+  getDb(): DatabaseClient {
+    if (!this.db) {
+      throw new Error('Database is not configured');
+    }
+    return this.db;
   }
 
   async checkHealth(): Promise<DbHealthStatus> {

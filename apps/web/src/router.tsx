@@ -1,7 +1,9 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { AppShell } from '@/components/layout/AppShell';
+import { AuthPage } from '@/routes/AuthPage';
 import { DashboardPage } from '@/routes/DashboardPage';
 import { ModulePlaceholderPage } from '@/routes/ModulePlaceholderPage';
+import { OnboardingPage } from '@/routes/OnboardingPage';
 
 const rootRoute = createRootRoute({
   component: AppShell,
@@ -123,6 +125,18 @@ const settingsRoute = createRoute({
   ),
 });
 
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-in',
+  component: AuthPage,
+});
+
+const onboardingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/onboarding',
+  component: OnboardingPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   posRoute,
@@ -135,6 +149,8 @@ const routeTree = rootRoute.addChildren([
   shiftsRoute,
   reportsRoute,
   settingsRoute,
+  signInRoute,
+  onboardingRoute,
 ]);
 
 export const router = createRouter({ routeTree });

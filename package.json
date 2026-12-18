@@ -17,5 +17,9 @@
     "typecheck": "pnpm --filter @shelf-sync/shared build && pnpm -r typecheck",
     "db:generate": "pnpm --filter @shelf-sync/api db:generate",
     "db:migrate": "pnpm --filter @shelf-sync/api db:migrate"
+  },
+  "dependencies": {
+    "@neon/config": "^1.16.0",
+    "@neon/env": "^2.1.27"
   }
 }
