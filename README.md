@@ -2,6 +2,8 @@
 
 منصة سحابية متعددة المستأجرين (Multi-Tenant SaaS) لإدارة المحلات ونقاط البيع بواجهة عربية كاملة (`RTL`)، مبنية كـ TypeScript Monorepo باستخدام **NestJS** و**Neon Lakebase Postgres** مع **Drizzle ORM + Row-Level Security** و**Clerk (Auth & RBAC)** وواجهة **React + Vite + TanStack + Tailwind + shadcn/ui**.
 
+![Shelf Sync POS Dashboard](assets/shelf-sync-pos.jpg)
+
 ## التوثيق (`my_docs/`)
 
 - [my_docs/README.md](my_docs/README.md) — فهرس التوثيق
