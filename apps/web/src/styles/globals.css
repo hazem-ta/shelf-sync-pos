@@ -98,4 +98,21 @@
     padding: 0 !important;
     margin: 0 !important;
   }
+
+  .print-thermal-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 2mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  .print-a4 {
+    width: 100% !important;
+    max-width: 210mm !important;
+    margin: 0 auto !important;
+    padding: 8mm !important;
+    font-size: 13px !important;
+  }
 }

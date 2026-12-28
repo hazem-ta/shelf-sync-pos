@@ -16,7 +16,7 @@
 | **Rate Limiting & Caching** | **Upstash Redis** (`@upstash/ratelimit` + `@upstash/redis`) | Serverless HTTP rate limiting and hot-read caching (keeps Neon able to scale to zero) | Phase 1 ✅ (wiring) |
 | **File Storage** | **Neon Object Storage** (S3-compatible, branches with DB) | Shop logos, product images (`pos-assets` private bucket via `files-sdk/neon`), and exported statement/invoice PDFs | Phase 2 ✅ |
 | **Transactional Email** | **Resend** | Invoice receipt emails & low-stock alerts (graceful no-op when unconfigured in dev) | Phase 3 ✅ |
-| **Error Monitoring** | **Sentry** (`@sentry/nestjs` + `@sentry/react`) | Full-stack error tracking & source-mapped stack traces before launch | Phase 4 |
+| **Error Monitoring** | **Sentry** (`@sentry/nestjs` + `@sentry/react`) | Full-stack error tracking & React ErrorBoundary (graceful no-op when DSN unset in dev) | Phase 4 ✅ |
 
 ---
 
@@ -43,7 +43,7 @@
 - **Phase 1 — Clerk Auth/RBAC, Non-Bypass RLS, Onboarding & Upstash Rate Limiting** ✅
 - **Phase 2 — Catalog, Parties, Safes, Concurrency Locks & Neon Object Storage** ✅
 - **Phase 3 — Sales, Purchases, Returns, Resend Emails & 5-Equation Reconciliation** ✅
-- **Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring**
+- **Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring** ✅
 - **Phase 5 — Production Deployment & Go-Live Checklist**
 
 See [ROADMAP.md](ROADMAP.md) for the detailed checklist.

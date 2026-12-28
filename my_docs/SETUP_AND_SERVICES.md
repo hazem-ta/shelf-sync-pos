@@ -21,6 +21,8 @@ Copy `.env.example` or pull Neon variables directly with `neon env pull`:
 | `NEON_STORAGE_BUCKET` | `apps/api` | Defaults to `pos-assets` (declared in root `neon.ts`) |
 | `RESEND_API_KEY` | `apps/api` | Optional in local dev; enables invoice receipt emails & low-stock alerts via Resend |
 | `RESEND_FROM_EMAIL` | `apps/api` | Sender address for Resend (defaults to `Shelf Sync POS <onboarding@resend.dev>`) |
+| `SENTRY_DSN` / `SENTRY_ENVIRONMENT` | `apps/api` | Optional in local dev; enables NestJS Sentry error monitoring |
+| `VITE_SENTRY_DSN` | `apps/web` | Optional in local dev; enables React Sentry error monitoring & Arabic ErrorBoundary |
 
 ## 3. Neon Branch-First Development Workflow
 ```powershell

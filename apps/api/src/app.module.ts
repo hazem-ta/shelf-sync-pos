@@ -7,9 +7,11 @@ import { HealthModule } from './health/health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PartiesModule } from './parties/parties.module';
 import { PurchasesModule } from './purchases/purchases.module';
+import { ReportsModule } from './reports/reports.module';
 import { ReturnsModule } from './returns/returns.module';
 import { SafesModule } from './safes/safes.module';
 import { SalesModule } from './sales/sales.module';
+import { ShiftsModule } from './shifts/shifts.module';
 import { StorageModule } from './storage/storage.module';
 import { TenantsModule } from './tenants/tenants.module';
 
@@ -28,6 +30,8 @@ import { TenantsModule } from './tenants/tenants.module';
     SalesModule,
     PurchasesModule,
     ReturnsModule,
+    ShiftsModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}

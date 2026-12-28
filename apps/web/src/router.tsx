@@ -3,13 +3,15 @@ import { AppShell } from '@/components/layout/AppShell';
 import { AuthPage } from '@/routes/AuthPage';
 import { CustomersPage } from '@/routes/CustomersPage';
 import { DashboardPage } from '@/routes/DashboardPage';
-import { ModulePlaceholderPage } from '@/routes/ModulePlaceholderPage';
 import { OnboardingPage } from '@/routes/OnboardingPage';
+import { PosPage } from '@/routes/PosPage';
 import { ProductsPage } from '@/routes/ProductsPage';
 import { PurchasesPage } from '@/routes/PurchasesPage';
+import { ReportsPage } from '@/routes/ReportsPage';
 import { SafesPage } from '@/routes/SafesPage';
 import { SalesPage } from '@/routes/SalesPage';
 import { SettingsPage } from '@/routes/SettingsPage';
+import { ShiftsPage } from '@/routes/ShiftsPage';
 import { SuppliersPage } from '@/routes/SuppliersPage';
 
 const rootRoute = createRootRoute({
@@ -25,12 +27,7 @@ const indexRoute = createRoute({
 const posRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pos',
-  component: () => (
-    <ModulePlaceholderPage
-      title="نقطة البيع"
-      description="شاشة البيع السريع وإصدار الفواتير الفورية وتقسيم الدفع بين الكاش والمحافظ."
-    />
-  ),
+  component: PosPage,
 });
 
 const salesRoute = createRoute({
@@ -72,23 +69,13 @@ const safesRoute = createRoute({
 const shiftsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/shifts',
-  component: () => (
-    <ModulePlaceholderPage
-      title="الورديات"
-      description="فتح وإغلاق ورديات الكاشير ومطابقة العهدة النقدية."
-    />
-  ),
+  component: ShiftsPage,
 });
 
 const reportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/reports',
-  component: () => (
-    <ModulePlaceholderPage
-      title="التقارير"
-      description="تقارير مجمل الربح وصافي الربح والأرصدة وتنبيهات النواقص."
-    />
-  ),
+  component: ReportsPage,
 });
 
 const settingsRoute = createRoute({

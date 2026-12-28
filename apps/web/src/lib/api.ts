@@ -1,6 +1,7 @@
 import type {
   CancelRecordInput,
   CategoryResponse,
+  CloseShiftInput,
   CompleteOnboardingInput,
   CreateCategoryInput,
   CreateExpenseInput,
@@ -14,8 +15,10 @@ import type {
   CreateSaleInput,
   CreateSaleReturnInput,
   CreateUnitInput,
+  DashboardSummaryResponse,
   EmailDispatchResponse,
   ExpenseResponse,
+  OpenShiftInput,
   OwnerTransactionResponse,
   PartyResponse,
   PartyStatementResponse,
@@ -25,6 +28,7 @@ import type {
   PurchaseResponse,
   PurchaseReturnResponse,
   ReconciliationSummaryResponse,
+  ReportsOverviewResponse,
   SafeBalances,
   SafesSummaryResponse,
   SafeTransferResponse,
@@ -34,6 +38,7 @@ import type {
   SaleReturnResponse,
   SendInvoiceEmailInput,
   SendLowStockAlertInput,
+  ShiftResponse,
   SubmitOpeningStockInput,
   TenantContextResponse,
   UnitResponse,
@@ -882,4 +887,99 @@ export async function sendLowStockAlert(
     body: input,
     fallbackError: 'تعذر إرسال تنبيه النواقص',
   });
+}
+
+// --- Barcode Lookup, Shifts & Reports ---
+
+export async function lookupProductByCode(
+  token: string,
+  code: string,
+): Promise<ProductResponse> {
+  const qs = new URLSearchParams({ code: code.trim() });
+  return apiRequest<ProductResponse>(`/catalog/products/lookup?${qs.toString()}`, {
+    method: 'GET',
+    token,
+    fallbackError: 'لم يتم العثور على صنف بهذا الباركود',
+  });
+}
+
+export async function fetchShifts(token: string): Promise<ShiftResponse[]> {
+  return apiRequest<ShiftResponse[]>('/shifts', {
+    method: 'GET',
+    token,
+    fallbackError: 'تعذر تحميل الورديات',
+  });
+}
+
+export async function fetchActiveShift(
+  token: string,
+): Promise<ShiftResponse | null> {
+  const response = await fetch(`${API_BASE_URL}/shifts/active`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, 'تعذر فحص الوردية الحالية'));
+  }
+
+  const text = await response.text();
+  if (!text) return null;
+  return JSON.parse(text) as ShiftResponse | null;
+}
+
+export async function openShift(
+  token: string,
+  input: OpenShiftInput,
+): Promise<ShiftResponse> {
+  return apiRequest<ShiftResponse>('/shifts/open', {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر فتح الوردية',
+  });
+}
+
+export async function closeShift(
+  token: string,
+  shiftId: string,
+  input: CloseShiftInput,
+): Promise<ShiftResponse> {
+  return apiRequest<ShiftResponse>(`/shifts/${shiftId}/close`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إغلاق الوردية',
+  });
+}
+
+export async function fetchDashboardSummary(
+  token: string,
+): Promise<DashboardSummaryResponse> {
+  return apiRequest<DashboardSummaryResponse>('/reports/dashboard', {
+    method: 'GET',
+    token,
+    fallbackError: 'تعذر تحميل مؤشرات لوحة التحكم',
+  });
+}
+
+export async function fetchReportsOverview(
+  token: string,
+  params?: { fromDate?: string; toDate?: string },
+): Promise<ReportsOverviewResponse> {
+  const qs = new URLSearchParams();
+  if (params?.fromDate) qs.set('fromDate', params.fromDate);
+  if (params?.toDate) qs.set('toDate', params.toDate);
+  const str = qs.toString();
+  return apiRequest<ReportsOverviewResponse>(
+    `/reports/overview${str ? `?${str}` : ''}`,
+    {
+      method: 'GET',
+      token,
+      fallbackError: 'تعذر تحميل التقارير',
+    },
+  );
 }

@@ -3,6 +3,7 @@ export * from './date';
 export * from './enums';
 export * from './money';
 export * from './names';
+export * from './operations';
 export * from './parties';
 export * from './phone';
 export * from './presets';

@@ -34,12 +34,13 @@
 - [x] واجهات `/sales` و`/purchases` مع الطباعة والمرتجعات وإرسال البريد
 - [x] اختبارات مطابقة حية على Neon (`phase3-reconciliation.integration.spec.ts`)
 
-## Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring ⏳
-- [ ] شاشة نقطة البيع السريعة (`/pos`) بالباركود والكيبورد وتعليق السلة (Hold Cart)
-- [ ] دعم إيصالات الطباعة الحرارية `80mm` وفواتير `A4` المحسّنة
-- [ ] ورديات الكاشير (`/shifts`): فتح/إغلاق الوردية، حساب النقد المتوقع، وتقرير Z-Report
-- [ ] تحديث الداشبورد (`/`) وصفحة التقارير (`/reports`) بمؤشرات حية (المبيعات، مجمل/صافي الربح، قيمة المخزون، النواقص)
-- [ ] ربط **Sentry** (`@sentry/nestjs` + `@sentry/react`) لتتبع الأخطاء في الإنتاج
+## Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring ✅
+- [x] شاشة نقطة البيع السريعة (`/pos`) بالباركود والكيبورد (`F2`/`F9`) وتعليق السلة (Hold Cart) وإضافة عميل سريع
+- [x] دعم إيصالات الطباعة الحرارية `80mm` وفواتير `A4` (`InvoicePrintSheet`)
+- [x] ورديات الكاشير (`/shifts`): جدول `cashier_shifts` مع RLS وقفل فتح وردية واحدة، حساب النقد المتوقع، وتقرير Z-Report
+- [x] تحديث الداشبورد (`/`) وصفحة التقارير (`/reports`) بمؤشرات حية (المبيعات، مجمل/صافي الربح، قيمة المخزون، النواقص، المطابقة الخمس، وإرسال تنبيه النواقص بالبريد)
+- [x] ربط **Sentry** (`@sentry/nestjs` + `@sentry/react`) مع fallback آمن عند عدم ضبط DSN
+- [x] اختبار تكامل حي على Neon (`phase4-shifts-reports.integration.spec.ts`)
 
 ## Phase 5 — Production Deployment & Go-Live Checklist ⏳
 - [ ] تهيئة **Clerk Production** (الدومين المخصص، تفعيل Organizations والأدوار الثلاثة، مفاتيح Live)

@@ -1018,6 +1018,67 @@ export const purchaseReturnItems = pgTable(
   ],
 );
 
+export const cashierShifts = pgTable(
+  'cashier_shifts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    cashierUserId: text('cashier_user_id').notNull(),
+    status: text('status').notNull().default('open'),
+    openingFloat: bigint('opening_float', { mode: 'number' })
+      .notNull()
+      .default(0),
+    openedAt: timestamp('opened_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedByUserId: text('closed_by_user_id'),
+    expectedCash: bigint('expected_cash', { mode: 'number' }),
+    countedCash: bigint('counted_cash', { mode: 'number' }),
+    varianceAmount: bigint('variance_amount', { mode: 'number' }),
+    salesCount: integer('sales_count'),
+    salesTotal: bigint('sales_total', { mode: 'number' }),
+    cashSalesTotal: bigint('cash_sales_total', { mode: 'number' }),
+    walletSalesTotal: bigint('wallet_sales_total', { mode: 'number' }),
+    cardSalesTotal: bigint('card_sales_total', { mode: 'number' }),
+    creditSalesTotal: bigint('credit_sales_total', { mode: 'number' }),
+    cashCustomerPaymentsTotal: bigint('cash_customer_payments_total', {
+      mode: 'number',
+    }),
+    cashReturnsTotal: bigint('cash_returns_total', { mode: 'number' }),
+    cashExpensesTotal: bigint('cash_expenses_total', { mode: 'number' }),
+    notes: text('notes').notNull().default(''),
+    closingNotes: text('closing_notes').notNull().default(''),
+  },
+  (table) => [
+    uniqueIndex('cashier_shifts_tenant_cashier_open_uidx')
+      .on(table.tenantId, table.cashierUserId)
+      .where(sql`${table.status} = 'open'`),
+    index('cashier_shifts_tenant_opened_idx').on(
+      table.tenantId,
+      table.openedAt,
+    ),
+    check(
+      'cashier_shifts_status_valid',
+      sql`${table.status} IN ('open', 'closed')`,
+    ),
+    check(
+      'cashier_shifts_opening_float_non_negative',
+      sql`${table.openingFloat} >= 0`,
+    ),
+    check(
+      'cashier_shifts_counted_cash_non_negative',
+      sql`${table.countedCash} IS NULL OR ${table.countedCash} >= 0`,
+    ),
+    check(
+      'cashier_shifts_close_state_consistent',
+      sql`(${table.status} = 'open' AND ${table.closedAt} IS NULL) OR (${table.status} = 'closed' AND ${table.closedAt} IS NOT NULL AND ${table.countedCash} IS NOT NULL AND ${table.expectedCash} IS NOT NULL AND ${table.varianceAmount} = ${table.countedCash} - ${table.expectedCash})`,
+    ),
+  ],
+);
+
 export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;
 export type TenantSettings = typeof tenantSettings.$inferSelect;
@@ -1041,3 +1102,4 @@ export type SaleReturnRow = typeof saleReturns.$inferSelect;
 export type SaleReturnItemRow = typeof saleReturnItems.$inferSelect;
 export type PurchaseReturnRow = typeof purchaseReturns.$inferSelect;
 export type PurchaseReturnItemRow = typeof purchaseReturnItems.$inferSelect;
+export type CashierShiftRow = typeof cashierShifts.$inferSelect;

@@ -85,6 +85,14 @@ const envSchema = z
       emptyStringToUndefined,
       z.string().default('Shelf Sync POS <onboarding@resend.dev>'),
     ),
+    SENTRY_DSN: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    SENTRY_ENVIRONMENT: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== 'production') {
@@ -124,6 +132,8 @@ export interface AppEnv {
   NEON_STORAGE_BUCKET: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL: string;
+  SENTRY_DSN?: string;
+  SENTRY_ENVIRONMENT: string;
 }
 
 export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
@@ -151,5 +161,7 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     NEON_STORAGE_BUCKET: parsed.NEON_STORAGE_BUCKET,
     RESEND_API_KEY: parsed.RESEND_API_KEY,
     RESEND_FROM_EMAIL: parsed.RESEND_FROM_EMAIL,
+    SENTRY_DSN: parsed.SENTRY_DSN,
+    SENTRY_ENVIRONMENT: parsed.SENTRY_ENVIRONMENT ?? parsed.NODE_ENV,
   };
 }
