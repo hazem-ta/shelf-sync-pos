@@ -19,6 +19,8 @@ Copy `.env.example` or pull Neon variables directly with `neon env pull`:
 | `UPSTASH_REDIS_REST_URL` / `TOKEN` | `apps/api` | Optional in local dev; enables distributed sliding-window rate limiting (`RateLimitGuard`) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_ENDPOINT_URL_S3` / `AWS_REGION` | `apps/api` | Pulled automatically by `neon deploy` / `neon env pull` for the branch-scoped `"pos-assets"` Neon Object Storage bucket |
 | `NEON_STORAGE_BUCKET` | `apps/api` | Defaults to `pos-assets` (declared in root `neon.ts`) |
+| `RESEND_API_KEY` | `apps/api` | Optional in local dev; enables invoice receipt emails & low-stock alerts via Resend |
+| `RESEND_FROM_EMAIL` | `apps/api` | Sender address for Resend (defaults to `Shelf Sync POS <onboarding@resend.dev>`) |
 
 ## 3. Neon Branch-First Development Workflow
 ```powershell
@@ -36,9 +38,11 @@ neon deploy
 pnpm db:generate
 pnpm db:migrate
 
-# Run live Neon PostgreSQL RLS isolation tests
-$env:RUN_DB_TESTS='1'; pnpm --filter @shelf-sync/api test
+# Run live Neon PostgreSQL RLS isolation & Phase 3 reconciliation tests
+$env:RUN_DB_TESTS='1'; pnpm --filter @shelf-sync/api exec vitest run --no-file-parallelism
 ```
+
+> **Note (Neon `dev` branch TTL):** Root `neon.ts` sets `ttl: "7d"` on new non-default branches. If `pnpm db:migrate` fails with password auth error (`28P01`), check `neon branches list`; if `dev` expired, recreate it with `neon checkout dev --create`, re-create `app_user` (`neon roles create --name app_user --access read_write --branch dev`), update `DATABASE_URL_APP_USER` in `.env.local`, and re-run `pnpm db:migrate`.
 
 ## 4. Clerk Organizations & Custom POS Roles Setup
 In your Clerk Dashboard:

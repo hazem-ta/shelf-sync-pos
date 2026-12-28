@@ -31,6 +31,14 @@ import {
   type CustomerRow,
   customerPayments,
   customers,
+  type PurchaseReturnRow,
+  type PurchaseRow,
+  purchaseReturns,
+  purchases,
+  type SaleReturnRow,
+  type SaleRow,
+  saleReturns,
+  sales,
   type SupplierPaymentRow,
   type SupplierRow,
   supplierPayments,
@@ -200,10 +208,22 @@ function matchesSearchFilter(
   return false;
 }
 
-function buildStatementEntries(
+interface StatementEvent {
+  id: string;
+  type: PartyStatementEntry['type'];
+  date: string;
+  createdAt: Date;
+  description: string;
+  safeType: SafeType | null;
+  debit: number;
+  credit: number;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+}
+
+function finalizeStatementEntries(
   party: CustomerRow | SupplierRow,
-  payments: Array<CustomerPaymentRow | SupplierPaymentRow>,
-  kind: 'customer' | 'supplier',
+  events: StatementEvent[],
 ): { entries: PartyStatementEntry[]; finalBalance: number } {
   const entries: PartyStatementEntry[] = [];
   let runningBalance = 0;
@@ -226,40 +246,176 @@ function buildStatementEntries(
     });
   }
 
-  for (const payment of payments) {
-    const amount = parsePgBigInt(payment.amount);
-    const isCancelled = payment.cancelledAt !== null;
-    if (!isCancelled) {
-      runningBalance -= amount;
+  const sorted = [...events].sort((a, b) => {
+    if (a.date !== b.date) {
+      return a.date < b.date ? -1 : 1;
+    }
+    return a.createdAt.getTime() - b.createdAt.getTime();
+  });
+
+  for (const event of sorted) {
+    if (event.cancelledAt === null) {
+      runningBalance += event.debit - event.credit;
     }
 
-    const safeType = payment.safeType as SafeType;
-    const baseDescription =
-      kind === 'customer'
-        ? `تحصيل دفعة (${safeLabelAr(safeType)})`
-        : `سداد دفعة (${safeLabelAr(safeType)})`;
-    const description = payment.notes
-      ? `${baseDescription} - ${payment.notes}`
-      : baseDescription;
-
     entries.push({
-      id: payment.id,
-      type: 'payment',
-      date: payment.date,
-      createdAt: payment.createdAt.toISOString(),
-      description,
-      safeType,
-      debit: 0,
-      credit: amount,
+      id: event.id,
+      type: event.type,
+      date: event.date,
+      createdAt: event.createdAt.toISOString(),
+      description: event.description,
+      safeType: event.safeType,
+      debit: event.debit,
+      credit: event.credit,
       runningBalance,
-      cancelledAt: payment.cancelledAt
-        ? payment.cancelledAt.toISOString()
-        : null,
-      cancelReason: payment.cancelReason ?? null,
+      cancelledAt: event.cancelledAt ? event.cancelledAt.toISOString() : null,
+      cancelReason: event.cancelReason,
     });
   }
 
   return { entries, finalBalance: runningBalance };
+}
+
+function buildCustomerStatementEntries(
+  customer: CustomerRow,
+  payments: CustomerPaymentRow[],
+  customerSales: SaleRow[],
+  customerSaleReturns: SaleReturnRow[],
+): { entries: PartyStatementEntry[]; finalBalance: number } {
+  const events: StatementEvent[] = [];
+
+  for (const sale of customerSales) {
+    const total = parsePgBigInt(sale.total);
+    const paid = parsePgBigInt(sale.paidTotal);
+    const baseDescription = `فاتورة بيع ${sale.invoiceNo}`;
+    events.push({
+      id: sale.id,
+      type: 'sale',
+      date: sale.date,
+      createdAt: sale.createdAt,
+      description: sale.notes ? `${baseDescription} - ${sale.notes}` : baseDescription,
+      safeType: null,
+      debit: total,
+      credit: paid,
+      cancelledAt: sale.cancelledAt,
+      cancelReason: sale.cancelReason ?? null,
+    });
+  }
+
+  for (const payment of payments) {
+    const safeType = payment.safeType as SafeType;
+    const baseDescription = `تحصيل دفعة (${safeLabelAr(safeType)})`;
+    events.push({
+      id: payment.id,
+      type: 'payment',
+      date: payment.date,
+      createdAt: payment.createdAt,
+      description: payment.notes
+        ? `${baseDescription} - ${payment.notes}`
+        : baseDescription,
+      safeType,
+      debit: 0,
+      credit: parsePgBigInt(payment.amount),
+      cancelledAt: payment.cancelledAt,
+      cancelReason: payment.cancelReason ?? null,
+    });
+  }
+
+  for (const ret of customerSaleReturns) {
+    const creditApplied = parsePgBigInt(ret.creditApplied);
+    const cashRefund = parsePgBigInt(ret.cashRefund);
+    const refundNote =
+      cashRefund > 0 && ret.refundSafeType
+        ? ` (رد نقدي ${(cashRefund / 100).toFixed(2)} من ${safeLabelAr(ret.refundSafeType as SafeType)})`
+        : '';
+    const baseDescription = `مرتجع بيع ${ret.returnNo}${refundNote}`;
+    events.push({
+      id: ret.id,
+      type: 'sale_return',
+      date: ret.date,
+      createdAt: ret.createdAt,
+      description: ret.notes ? `${baseDescription} - ${ret.notes}` : baseDescription,
+      safeType: (ret.refundSafeType as SafeType | null) ?? null,
+      debit: 0,
+      credit: creditApplied,
+      cancelledAt: ret.cancelledAt,
+      cancelReason: ret.cancelReason ?? null,
+    });
+  }
+
+  return finalizeStatementEntries(customer, events);
+}
+
+function buildSupplierStatementEntries(
+  supplier: SupplierRow,
+  payments: SupplierPaymentRow[],
+  supplierPurchases: PurchaseRow[],
+  supplierPurchaseReturns: PurchaseReturnRow[],
+): { entries: PartyStatementEntry[]; finalBalance: number } {
+  const events: StatementEvent[] = [];
+
+  for (const purchase of supplierPurchases) {
+    const total = parsePgBigInt(purchase.total);
+    const paid = parsePgBigInt(purchase.paidTotal);
+    const baseDescription = `فاتورة مشتريات ${purchase.purchaseNo}`;
+    events.push({
+      id: purchase.id,
+      type: 'purchase',
+      date: purchase.date,
+      createdAt: purchase.createdAt,
+      description: purchase.notes
+        ? `${baseDescription} - ${purchase.notes}`
+        : baseDescription,
+      safeType: null,
+      debit: total,
+      credit: paid,
+      cancelledAt: purchase.cancelledAt,
+      cancelReason: purchase.cancelReason ?? null,
+    });
+  }
+
+  for (const payment of payments) {
+    const safeType = payment.safeType as SafeType;
+    const baseDescription = `سداد دفعة (${safeLabelAr(safeType)})`;
+    events.push({
+      id: payment.id,
+      type: 'payment',
+      date: payment.date,
+      createdAt: payment.createdAt,
+      description: payment.notes
+        ? `${baseDescription} - ${payment.notes}`
+        : baseDescription,
+      safeType,
+      debit: 0,
+      credit: parsePgBigInt(payment.amount),
+      cancelledAt: payment.cancelledAt,
+      cancelReason: payment.cancelReason ?? null,
+    });
+  }
+
+  for (const ret of supplierPurchaseReturns) {
+    const creditApplied = parsePgBigInt(ret.creditApplied);
+    const cashRefund = parsePgBigInt(ret.cashRefund);
+    const refundNote =
+      cashRefund > 0 && ret.refundSafeType
+        ? ` (استرداد نقدي ${(cashRefund / 100).toFixed(2)} إلى ${safeLabelAr(ret.refundSafeType as SafeType)})`
+        : '';
+    const baseDescription = `مرتجع توريد ${ret.returnNo}${refundNote}`;
+    events.push({
+      id: ret.id,
+      type: 'purchase_return',
+      date: ret.date,
+      createdAt: ret.createdAt,
+      description: ret.notes ? `${baseDescription} - ${ret.notes}` : baseDescription,
+      safeType: (ret.refundSafeType as SafeType | null) ?? null,
+      debit: 0,
+      credit: creditApplied,
+      cancelledAt: ret.cancelledAt,
+      cancelReason: ret.cancelReason ?? null,
+    });
+  }
+
+  return finalizeStatementEntries(supplier, events);
 }
 
 @Injectable()
@@ -466,11 +622,32 @@ export class PartiesService {
           ),
         )
         .orderBy(asc(customerPayments.date), asc(customerPayments.createdAt));
+      const customerSales = await tx
+        .select()
+        .from(sales)
+        .where(
+          and(
+            eq(sales.tenantId, tenantId),
+            eq(sales.customerId, customerId),
+          ),
+        )
+        .orderBy(asc(sales.date), asc(sales.createdAt));
+      const customerSaleReturns = await tx
+        .select()
+        .from(saleReturns)
+        .where(
+          and(
+            eq(saleReturns.tenantId, tenantId),
+            eq(saleReturns.customerId, customerId),
+          ),
+        )
+        .orderBy(asc(saleReturns.date), asc(saleReturns.createdAt));
 
-      const { entries, finalBalance } = buildStatementEntries(
+      const { entries, finalBalance } = buildCustomerStatementEntries(
         customer,
         payments,
-        'customer',
+        customerSales,
+        customerSaleReturns,
       );
 
       return {
@@ -825,11 +1002,32 @@ export class PartiesService {
           ),
         )
         .orderBy(asc(supplierPayments.date), asc(supplierPayments.createdAt));
+      const supplierPurchases = await tx
+        .select()
+        .from(purchases)
+        .where(
+          and(
+            eq(purchases.tenantId, tenantId),
+            eq(purchases.supplierId, supplierId),
+          ),
+        )
+        .orderBy(asc(purchases.date), asc(purchases.createdAt));
+      const supplierPurchaseReturns = await tx
+        .select()
+        .from(purchaseReturns)
+        .where(
+          and(
+            eq(purchaseReturns.tenantId, tenantId),
+            eq(purchaseReturns.supplierId, supplierId),
+          ),
+        )
+        .orderBy(asc(purchaseReturns.date), asc(purchaseReturns.createdAt));
 
-      const { entries, finalBalance } = buildStatementEntries(
+      const { entries, finalBalance } = buildSupplierStatementEntries(
         supplier,
         payments,
-        'supplier',
+        supplierPurchases,
+        supplierPurchaseReturns,
       );
 
       return {

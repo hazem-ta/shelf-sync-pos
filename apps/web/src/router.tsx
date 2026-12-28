@@ -6,7 +6,9 @@ import { DashboardPage } from '@/routes/DashboardPage';
 import { ModulePlaceholderPage } from '@/routes/ModulePlaceholderPage';
 import { OnboardingPage } from '@/routes/OnboardingPage';
 import { ProductsPage } from '@/routes/ProductsPage';
+import { PurchasesPage } from '@/routes/PurchasesPage';
 import { SafesPage } from '@/routes/SafesPage';
+import { SalesPage } from '@/routes/SalesPage';
 import { SettingsPage } from '@/routes/SettingsPage';
 import { SuppliersPage } from '@/routes/SuppliersPage';
 
@@ -34,23 +36,13 @@ const posRoute = createRoute({
 const salesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sales',
-  component: () => (
-    <ModulePlaceholderPage
-      title="فواتير البيع"
-      description="استعراض فواتير البيع، المرتجعات، والطباعة مع حفظ اللقطات التاريخية للأسعار."
-    />
-  ),
+  component: SalesPage,
 });
 
 const purchasesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/purchases',
-  component: () => (
-    <ModulePlaceholderPage
-      title="المشتريات"
-      description="فواتير التوريد من الموردين وتحديث آخر تكلفة شراء والمرتجعات."
-    />
-  ),
+  component: PurchasesPage,
 });
 
 const productsRoute = createRoute({

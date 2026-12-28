@@ -9,7 +9,8 @@
 - [my_docs/README.md](my_docs/README.md) — فهرس التوثيق
 - [my_docs/PROJECT_DOCS.md](my_docs/PROJECT_DOCS.md) — وثيقة المشروع والنطاق والمعادلات المحاسبية الخمس
 - [my_docs/ARCHITECTURE.md](my_docs/ARCHITECTURE.md) — البنية المعمارية والخدمات المُدارة وخارطة الطريق
-- [my_docs/SETUP_AND_SERVICES.md](my_docs/SETUP_AND_SERVICES.md) — دليل التشغيل وإعداد Neon وClerk وUpstash
+- [my_docs/ROADMAP.md](my_docs/ROADMAP.md) — خارطة الطريق الموحّدة وحالة كل مرحلة حتى الإطلاق
+- [my_docs/SETUP_AND_SERVICES.md](my_docs/SETUP_AND_SERVICES.md) — دليل التشغيل وإعداد Neon وClerk وUpstash وResend
 
 ## التشغيل السريع
 
@@ -23,7 +24,7 @@ pnpm dev
 - الواجهة: `http://localhost:5173`
 - الخادم: `http://localhost:4000/health`
 - توثيق Swagger: `http://localhost:4000/docs`
-- اختبارات العزل الحية على Neon RLS:
+- اختبارات العزل والمطابقة المحاسبية الحية على Neon RLS (Phase 2 & 3):
   ```powershell
-  $env:RUN_DB_TESTS='1'; pnpm --filter @shelf-sync/api test
+  $env:RUN_DB_TESTS='1'; pnpm --filter @shelf-sync/api exec vitest run --no-file-parallelism
   ```

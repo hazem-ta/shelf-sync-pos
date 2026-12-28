@@ -57,6 +57,11 @@ export const tenantSettings = pgTable('tenant_settings', {
     .default(0),
   openingStockDone: boolean('opening_stock_done').notNull().default(false),
   nextInvoiceSerial: integer('next_invoice_serial').notNull().default(1),
+  nextPurchaseSerial: integer('next_purchase_serial').notNull().default(1),
+  nextSaleReturnSerial: integer('next_sale_return_serial').notNull().default(1),
+  nextPurchaseReturnSerial: integer('next_purchase_return_serial')
+    .notNull()
+    .default(1),
   printFormat: text('print_format').notNull().default('a4'),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
@@ -442,6 +447,577 @@ export const safeTransfers = pgTable(
   ],
 );
 
+export const sales = pgTable(
+  'sales',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    invoiceNo: text('invoice_no').notNull(),
+    customerId: uuid('customer_id').references(() => customers.id, {
+      onDelete: 'restrict',
+    }),
+    customerNameSnapshot: text('customer_name_snapshot').notNull().default(''),
+    date: date('date', { mode: 'string' }).notNull(),
+    subtotal: bigint('subtotal', { mode: 'number' }).notNull(),
+    discountAmount: bigint('discount_amount', { mode: 'number' })
+      .notNull()
+      .default(0),
+    taxRateBps: integer('tax_rate_bps').notNull().default(0),
+    taxAmount: bigint('tax_amount', { mode: 'number' }).notNull().default(0),
+    total: bigint('total', { mode: 'number' }).notNull(),
+    paidCash: bigint('paid_cash', { mode: 'number' }).notNull().default(0),
+    paidWallet: bigint('paid_wallet', { mode: 'number' }).notNull().default(0),
+    paidCard: bigint('paid_card', { mode: 'number' }).notNull().default(0),
+    paidTotal: bigint('paid_total', { mode: 'number' }).notNull().default(0),
+    remainingAmount: bigint('remaining_amount', { mode: 'number' })
+      .notNull()
+      .default(0),
+    notes: text('notes').notNull().default(''),
+    createdByUserId: text('created_by_user_id').notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: text('cancelled_by_user_id'),
+    cancelReason: text('cancel_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('sales_tenant_invoice_no_uidx').on(
+      table.tenantId,
+      table.invoiceNo,
+    ),
+    index('sales_tenant_date_idx').on(table.tenantId, table.date),
+    index('sales_tenant_customer_date_idx').on(
+      table.tenantId,
+      table.customerId,
+      table.date,
+    ),
+    check('sales_subtotal_positive', sql`${table.subtotal} > 0`),
+    check(
+      'sales_discount_valid',
+      sql`${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.subtotal}`,
+    ),
+    check(
+      'sales_tax_rate_valid',
+      sql`${table.taxRateBps} >= 0 AND ${table.taxRateBps} <= 5000`,
+    ),
+    check('sales_tax_amount_non_negative', sql`${table.taxAmount} >= 0`),
+    check(
+      'sales_total_consistent',
+      sql`${table.total} = ${table.subtotal} - ${table.discountAmount} + ${table.taxAmount}`,
+    ),
+    check(
+      'sales_paid_non_negative',
+      sql`${table.paidCash} >= 0 AND ${table.paidWallet} >= 0 AND ${table.paidCard} >= 0`,
+    ),
+    check(
+      'sales_paid_total_consistent',
+      sql`${table.paidTotal} = ${table.paidCash} + ${table.paidWallet} + ${table.paidCard}`,
+    ),
+    check('sales_paid_total_lte_total', sql`${table.paidTotal} <= ${table.total}`),
+    check(
+      'sales_remaining_consistent',
+      sql`${table.remainingAmount} = ${table.total} - ${table.paidTotal}`,
+    ),
+    check(
+      'sales_credit_requires_customer',
+      sql`${table.remainingAmount} = 0 OR ${table.customerId} IS NOT NULL`,
+    ),
+  ],
+);
+
+export const saleItems = pgTable(
+  'sale_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    saleId: uuid('sale_id')
+      .notNull()
+      .references(() => sales.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    productNameSnapshot: text('product_name_snapshot').notNull(),
+    productCompanySnapshot: text('product_company_snapshot')
+      .notNull()
+      .default(''),
+    unitType: text('unit_type').notNull(),
+    unitLabelSnapshot: text('unit_label_snapshot').notNull(),
+    unitFactor: integer('unit_factor').notNull(),
+    qty: integer('qty').notNull(),
+    baseQty: integer('base_qty').notNull(),
+    unitPrice: bigint('unit_price', { mode: 'number' }).notNull(),
+    lineTotal: bigint('line_total', { mode: 'number' }).notNull(),
+    unitCostSnapshot: bigint('unit_cost_snapshot', { mode: 'number' })
+      .notNull()
+      .default(0),
+  },
+  (table) => [
+    index('sale_items_tenant_sale_idx').on(table.tenantId, table.saleId),
+    index('sale_items_tenant_product_idx').on(table.tenantId, table.productId),
+    check('sale_items_unit_type_valid', sql`${table.unitType} IN ('minor', 'major')`),
+    check('sale_items_unit_factor_positive', sql`${table.unitFactor} >= 1`),
+    check('sale_items_qty_positive', sql`${table.qty} >= 1`),
+    check(
+      'sale_items_base_qty_consistent',
+      sql`${table.baseQty} = ${table.qty} * ${table.unitFactor}`,
+    ),
+    check('sale_items_unit_price_non_negative', sql`${table.unitPrice} >= 0`),
+    check(
+      'sale_items_line_total_consistent',
+      sql`${table.lineTotal} = ${table.qty} * ${table.unitPrice}`,
+    ),
+    check(
+      'sale_items_unit_cost_non_negative',
+      sql`${table.unitCostSnapshot} >= 0`,
+    ),
+  ],
+);
+
+export const purchases = pgTable(
+  'purchases',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    purchaseNo: text('purchase_no').notNull(),
+    supplierInvoiceRef: text('supplier_invoice_ref').notNull().default(''),
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'restrict' }),
+    supplierNameSnapshot: text('supplier_name_snapshot').notNull(),
+    date: date('date', { mode: 'string' }).notNull(),
+    subtotal: bigint('subtotal', { mode: 'number' }).notNull(),
+    discountAmount: bigint('discount_amount', { mode: 'number' })
+      .notNull()
+      .default(0),
+    total: bigint('total', { mode: 'number' }).notNull(),
+    paidCash: bigint('paid_cash', { mode: 'number' }).notNull().default(0),
+    paidWallet: bigint('paid_wallet', { mode: 'number' }).notNull().default(0),
+    paidCard: bigint('paid_card', { mode: 'number' }).notNull().default(0),
+    paidTotal: bigint('paid_total', { mode: 'number' }).notNull().default(0),
+    remainingAmount: bigint('remaining_amount', { mode: 'number' })
+      .notNull()
+      .default(0),
+    notes: text('notes').notNull().default(''),
+    createdByUserId: text('created_by_user_id').notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: text('cancelled_by_user_id'),
+    cancelReason: text('cancel_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('purchases_tenant_purchase_no_uidx').on(
+      table.tenantId,
+      table.purchaseNo,
+    ),
+    index('purchases_tenant_date_idx').on(table.tenantId, table.date),
+    index('purchases_tenant_supplier_date_idx').on(
+      table.tenantId,
+      table.supplierId,
+      table.date,
+    ),
+    check('purchases_subtotal_positive', sql`${table.subtotal} > 0`),
+    check(
+      'purchases_discount_valid',
+      sql`${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.subtotal}`,
+    ),
+    check(
+      'purchases_total_consistent',
+      sql`${table.total} = ${table.subtotal} - ${table.discountAmount}`,
+    ),
+    check(
+      'purchases_paid_non_negative',
+      sql`${table.paidCash} >= 0 AND ${table.paidWallet} >= 0 AND ${table.paidCard} >= 0`,
+    ),
+    check(
+      'purchases_paid_total_consistent',
+      sql`${table.paidTotal} = ${table.paidCash} + ${table.paidWallet} + ${table.paidCard}`,
+    ),
+    check(
+      'purchases_paid_total_lte_total',
+      sql`${table.paidTotal} <= ${table.total}`,
+    ),
+    check(
+      'purchases_remaining_consistent',
+      sql`${table.remainingAmount} = ${table.total} - ${table.paidTotal}`,
+    ),
+  ],
+);
+
+export const purchaseItems = pgTable(
+  'purchase_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    purchaseId: uuid('purchase_id')
+      .notNull()
+      .references(() => purchases.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    productNameSnapshot: text('product_name_snapshot').notNull(),
+    productCompanySnapshot: text('product_company_snapshot')
+      .notNull()
+      .default(''),
+    unitType: text('unit_type').notNull(),
+    unitLabelSnapshot: text('unit_label_snapshot').notNull(),
+    unitFactor: integer('unit_factor').notNull(),
+    qty: integer('qty').notNull(),
+    baseQty: integer('base_qty').notNull(),
+    unitCost: bigint('unit_cost', { mode: 'number' }).notNull(),
+    baseUnitCost: bigint('base_unit_cost', { mode: 'number' }).notNull(),
+    lineTotal: bigint('line_total', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    index('purchase_items_tenant_purchase_idx').on(
+      table.tenantId,
+      table.purchaseId,
+    ),
+    index('purchase_items_tenant_product_idx').on(
+      table.tenantId,
+      table.productId,
+    ),
+    check(
+      'purchase_items_unit_type_valid',
+      sql`${table.unitType} IN ('minor', 'major')`,
+    ),
+    check('purchase_items_unit_factor_positive', sql`${table.unitFactor} >= 1`),
+    check('purchase_items_qty_positive', sql`${table.qty} >= 1`),
+    check(
+      'purchase_items_base_qty_consistent',
+      sql`${table.baseQty} = ${table.qty} * ${table.unitFactor}`,
+    ),
+    check('purchase_items_unit_cost_non_negative', sql`${table.unitCost} >= 0`),
+    check(
+      'purchase_items_base_unit_cost_non_negative',
+      sql`${table.baseUnitCost} >= 0`,
+    ),
+    check(
+      'purchase_items_line_total_consistent',
+      sql`${table.lineTotal} = ${table.qty} * ${table.unitCost}`,
+    ),
+  ],
+);
+
+export const saleReturns = pgTable(
+  'sale_returns',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    returnNo: text('return_no').notNull(),
+    mode: text('mode').notNull(),
+    saleId: uuid('sale_id').references(() => sales.id, {
+      onDelete: 'restrict',
+    }),
+    customerId: uuid('customer_id').references(() => customers.id, {
+      onDelete: 'restrict',
+    }),
+    customerNameSnapshot: text('customer_name_snapshot').notNull().default(''),
+    date: date('date', { mode: 'string' }).notNull(),
+    itemsSubtotal: bigint('items_subtotal', { mode: 'number' }).notNull(),
+    discountShare: bigint('discount_share', { mode: 'number' })
+      .notNull()
+      .default(0),
+    netSubtotal: bigint('net_subtotal', { mode: 'number' }).notNull(),
+    taxShare: bigint('tax_share', { mode: 'number' }).notNull().default(0),
+    totalRefund: bigint('total_refund', { mode: 'number' }).notNull(),
+    creditApplied: bigint('credit_applied', { mode: 'number' })
+      .notNull()
+      .default(0),
+    cashRefund: bigint('cash_refund', { mode: 'number' }).notNull().default(0),
+    refundSafeType: text('refund_safe_type'),
+    notes: text('notes').notNull().default(''),
+    createdByUserId: text('created_by_user_id').notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: text('cancelled_by_user_id'),
+    cancelReason: text('cancel_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('sale_returns_tenant_return_no_uidx').on(
+      table.tenantId,
+      table.returnNo,
+    ),
+    index('sale_returns_tenant_date_idx').on(table.tenantId, table.date),
+    index('sale_returns_tenant_sale_idx').on(table.tenantId, table.saleId),
+    index('sale_returns_tenant_customer_idx').on(
+      table.tenantId,
+      table.customerId,
+    ),
+    check('sale_returns_mode_valid', sql`${table.mode} IN ('invoice', 'account')`),
+    check(
+      'sale_returns_mode_refs_valid',
+      sql`(${table.mode} = 'invoice' AND ${table.saleId} IS NOT NULL) OR (${table.mode} = 'account' AND ${table.saleId} IS NULL AND ${table.customerId} IS NOT NULL)`,
+    ),
+    check('sale_returns_items_subtotal_positive', sql`${table.itemsSubtotal} > 0`),
+    check(
+      'sale_returns_discount_share_valid',
+      sql`${table.discountShare} >= 0 AND ${table.discountShare} <= ${table.itemsSubtotal}`,
+    ),
+    check(
+      'sale_returns_net_subtotal_consistent',
+      sql`${table.netSubtotal} = ${table.itemsSubtotal} - ${table.discountShare}`,
+    ),
+    check('sale_returns_tax_share_non_negative', sql`${table.taxShare} >= 0`),
+    check(
+      'sale_returns_total_refund_consistent',
+      sql`${table.totalRefund} = ${table.netSubtotal} + ${table.taxShare}`,
+    ),
+    check('sale_returns_total_refund_positive', sql`${table.totalRefund} > 0`),
+    check(
+      'sale_returns_settlement_non_negative',
+      sql`${table.creditApplied} >= 0 AND ${table.cashRefund} >= 0`,
+    ),
+    check(
+      'sale_returns_settlement_consistent',
+      sql`${table.creditApplied} + ${table.cashRefund} = ${table.totalRefund}`,
+    ),
+    check(
+      'sale_returns_safe_type_valid',
+      sql`${table.refundSafeType} IS NULL OR ${table.refundSafeType} IN ('cash', 'wallet', 'card')`,
+    ),
+    check(
+      'sale_returns_cash_requires_safe',
+      sql`${table.cashRefund} = 0 OR ${table.refundSafeType} IS NOT NULL`,
+    ),
+  ],
+);
+
+export const saleReturnItems = pgTable(
+  'sale_return_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    saleReturnId: uuid('sale_return_id')
+      .notNull()
+      .references(() => saleReturns.id, { onDelete: 'cascade' }),
+    saleItemId: uuid('sale_item_id').references(() => saleItems.id, {
+      onDelete: 'restrict',
+    }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    productNameSnapshot: text('product_name_snapshot').notNull(),
+    unitType: text('unit_type').notNull(),
+    unitLabelSnapshot: text('unit_label_snapshot').notNull(),
+    unitFactor: integer('unit_factor').notNull(),
+    qty: integer('qty').notNull(),
+    baseQty: integer('base_qty').notNull(),
+    unitPrice: bigint('unit_price', { mode: 'number' }).notNull(),
+    lineTotal: bigint('line_total', { mode: 'number' }).notNull(),
+    unitCostSnapshot: bigint('unit_cost_snapshot', { mode: 'number' })
+      .notNull()
+      .default(0),
+  },
+  (table) => [
+    index('sale_return_items_tenant_return_idx').on(
+      table.tenantId,
+      table.saleReturnId,
+    ),
+    index('sale_return_items_tenant_sale_item_idx').on(
+      table.tenantId,
+      table.saleItemId,
+    ),
+    index('sale_return_items_tenant_product_idx').on(
+      table.tenantId,
+      table.productId,
+    ),
+    check(
+      'sale_return_items_unit_type_valid',
+      sql`${table.unitType} IN ('minor', 'major')`,
+    ),
+    check('sale_return_items_unit_factor_positive', sql`${table.unitFactor} >= 1`),
+    check('sale_return_items_qty_positive', sql`${table.qty} >= 1`),
+    check(
+      'sale_return_items_base_qty_consistent',
+      sql`${table.baseQty} = ${table.qty} * ${table.unitFactor}`,
+    ),
+    check(
+      'sale_return_items_unit_price_non_negative',
+      sql`${table.unitPrice} >= 0`,
+    ),
+    check(
+      'sale_return_items_line_total_consistent',
+      sql`${table.lineTotal} = ${table.qty} * ${table.unitPrice}`,
+    ),
+    check(
+      'sale_return_items_unit_cost_non_negative',
+      sql`${table.unitCostSnapshot} >= 0`,
+    ),
+  ],
+);
+
+export const purchaseReturns = pgTable(
+  'purchase_returns',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    returnNo: text('return_no').notNull(),
+    mode: text('mode').notNull(),
+    purchaseId: uuid('purchase_id').references(() => purchases.id, {
+      onDelete: 'restrict',
+    }),
+    supplierId: uuid('supplier_id')
+      .notNull()
+      .references(() => suppliers.id, { onDelete: 'restrict' }),
+    supplierNameSnapshot: text('supplier_name_snapshot').notNull(),
+    date: date('date', { mode: 'string' }).notNull(),
+    itemsSubtotal: bigint('items_subtotal', { mode: 'number' }).notNull(),
+    discountShare: bigint('discount_share', { mode: 'number' })
+      .notNull()
+      .default(0),
+    totalRefund: bigint('total_refund', { mode: 'number' }).notNull(),
+    creditApplied: bigint('credit_applied', { mode: 'number' })
+      .notNull()
+      .default(0),
+    cashRefund: bigint('cash_refund', { mode: 'number' }).notNull().default(0),
+    refundSafeType: text('refund_safe_type'),
+    notes: text('notes').notNull().default(''),
+    createdByUserId: text('created_by_user_id').notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledByUserId: text('cancelled_by_user_id'),
+    cancelReason: text('cancel_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('purchase_returns_tenant_return_no_uidx').on(
+      table.tenantId,
+      table.returnNo,
+    ),
+    index('purchase_returns_tenant_date_idx').on(table.tenantId, table.date),
+    index('purchase_returns_tenant_purchase_idx').on(
+      table.tenantId,
+      table.purchaseId,
+    ),
+    index('purchase_returns_tenant_supplier_idx').on(
+      table.tenantId,
+      table.supplierId,
+    ),
+    check(
+      'purchase_returns_mode_valid',
+      sql`${table.mode} IN ('invoice', 'account')`,
+    ),
+    check(
+      'purchase_returns_mode_refs_valid',
+      sql`(${table.mode} = 'invoice' AND ${table.purchaseId} IS NOT NULL) OR (${table.mode} = 'account' AND ${table.purchaseId} IS NULL)`,
+    ),
+    check(
+      'purchase_returns_items_subtotal_positive',
+      sql`${table.itemsSubtotal} > 0`,
+    ),
+    check(
+      'purchase_returns_discount_share_valid',
+      sql`${table.discountShare} >= 0 AND ${table.discountShare} <= ${table.itemsSubtotal}`,
+    ),
+    check(
+      'purchase_returns_total_refund_consistent',
+      sql`${table.totalRefund} = ${table.itemsSubtotal} - ${table.discountShare}`,
+    ),
+    check(
+      'purchase_returns_total_refund_positive',
+      sql`${table.totalRefund} > 0`,
+    ),
+    check(
+      'purchase_returns_settlement_non_negative',
+      sql`${table.creditApplied} >= 0 AND ${table.cashRefund} >= 0`,
+    ),
+    check(
+      'purchase_returns_settlement_consistent',
+      sql`${table.creditApplied} + ${table.cashRefund} = ${table.totalRefund}`,
+    ),
+    check(
+      'purchase_returns_safe_type_valid',
+      sql`${table.refundSafeType} IS NULL OR ${table.refundSafeType} IN ('cash', 'wallet', 'card')`,
+    ),
+    check(
+      'purchase_returns_cash_requires_safe',
+      sql`${table.cashRefund} = 0 OR ${table.refundSafeType} IS NOT NULL`,
+    ),
+  ],
+);
+
+export const purchaseReturnItems = pgTable(
+  'purchase_return_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    purchaseReturnId: uuid('purchase_return_id')
+      .notNull()
+      .references(() => purchaseReturns.id, { onDelete: 'cascade' }),
+    purchaseItemId: uuid('purchase_item_id').references(() => purchaseItems.id, {
+      onDelete: 'restrict',
+    }),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    productNameSnapshot: text('product_name_snapshot').notNull(),
+    unitType: text('unit_type').notNull(),
+    unitLabelSnapshot: text('unit_label_snapshot').notNull(),
+    unitFactor: integer('unit_factor').notNull(),
+    qty: integer('qty').notNull(),
+    baseQty: integer('base_qty').notNull(),
+    unitCost: bigint('unit_cost', { mode: 'number' }).notNull(),
+    lineTotal: bigint('line_total', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    index('purchase_return_items_tenant_return_idx').on(
+      table.tenantId,
+      table.purchaseReturnId,
+    ),
+    index('purchase_return_items_tenant_purchase_item_idx').on(
+      table.tenantId,
+      table.purchaseItemId,
+    ),
+    index('purchase_return_items_tenant_product_idx').on(
+      table.tenantId,
+      table.productId,
+    ),
+    check(
+      'purchase_return_items_unit_type_valid',
+      sql`${table.unitType} IN ('minor', 'major')`,
+    ),
+    check(
+      'purchase_return_items_unit_factor_positive',
+      sql`${table.unitFactor} >= 1`,
+    ),
+    check('purchase_return_items_qty_positive', sql`${table.qty} >= 1`),
+    check(
+      'purchase_return_items_base_qty_consistent',
+      sql`${table.baseQty} = ${table.qty} * ${table.unitFactor}`,
+    ),
+    check(
+      'purchase_return_items_unit_cost_non_negative',
+      sql`${table.unitCost} >= 0`,
+    ),
+    check(
+      'purchase_return_items_line_total_consistent',
+      sql`${table.lineTotal} = ${table.qty} * ${table.unitCost}`,
+    ),
+  ],
+);
+
 export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;
 export type TenantSettings = typeof tenantSettings.$inferSelect;
@@ -457,3 +1033,11 @@ export type SupplierPaymentRow = typeof supplierPayments.$inferSelect;
 export type ExpenseRow = typeof expenses.$inferSelect;
 export type OwnerTransactionRow = typeof ownerTransactions.$inferSelect;
 export type SafeTransferRow = typeof safeTransfers.$inferSelect;
+export type SaleRow = typeof sales.$inferSelect;
+export type SaleItemRow = typeof saleItems.$inferSelect;
+export type PurchaseRow = typeof purchases.$inferSelect;
+export type PurchaseItemRow = typeof purchaseItems.$inferSelect;
+export type SaleReturnRow = typeof saleReturns.$inferSelect;
+export type SaleReturnItemRow = typeof saleReturnItems.$inferSelect;
+export type PurchaseReturnRow = typeof purchaseReturns.$inferSelect;
+export type PurchaseReturnItemRow = typeof purchaseReturnItems.$inferSelect;

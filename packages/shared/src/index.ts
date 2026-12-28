@@ -10,3 +10,4 @@ export * from './quantity';
 export * from './rbac';
 export * from './safes';
 export * from './tenant';
+export * from './transactions';

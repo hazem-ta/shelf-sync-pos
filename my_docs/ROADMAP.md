@@ -1,0 +1,50 @@
+# خارطة الطريق وحالة التنفيذ (`my_docs/ROADMAP.md`)
+
+> المرجع الموحّد لتقدم تطوير منصة **Shelf Sync POS** من التأسيس حتى الإطلاق الفعلي للمستخدمين.
+
+---
+
+## Phase 0 — Monorepo & Neon Postgres Setup ✅
+- [x] إعداد `pnpm` workspaces (`packages/shared`, `apps/api`, `apps/web`)
+- [x] دوال القروش الصحيحة، الكميات الصحيحة، والتطبيع العربي في `@shelf-sync/shared`
+- [x] إعداد NestJS API + Swagger (`/docs`) + `/health`
+- [x] إعداد Neon Lakebase Postgres + Drizzle ORM
+
+## Phase 1 — Auth/RBAC, Non-Bypass RLS, Onboarding & Rate Limiting ✅
+- [x] ربط Clerk Organizations وCustom POS RBAC (`owner`, `manager`, `cashier`)
+- [x] تفعيل `FORCE ROW LEVEL SECURITY` عبر دور مقيد `app_user` (`rolbypassrls = false`)
+- [x] معالج تهيئة المتجر (`/onboarding`) حسب نوع النشاط + صفحة الإعدادات (`/settings`)
+- [x] تجهيز Upstash Redis Rate Limiting (`RateLimitGuard`)
+
+## Phase 2 — Catalog, Parties, Safes, Locks & Neon Object Storage ✅
+- [x] الفئات، الوحدات (صغرى/كبرى)، الأصناف، الباركود، والأرصدة الافتتاحية للمخزون
+- [x] رفع صور الأصناف وشعار المتجر على Neon Object Storage (`pos-assets`)
+- [x] العملاء والموردون، منع التكرار، الدفعات، وكشوف الحسابات
+- [x] الخزن المشتقة (`cash`, `wallet`, `card`)، المصاريف، التحويلات، وحركات المالك
+- [x] أقفال `pg_advisory_xact_lock` + `Idempotency-Key` لمنع التزامن والتكرار
+
+## Phase 3 — Sales, Purchases, Returns, Resend Emails & 5-Equation Reconciliation ✅
+- [x] جداول المبيعات والمشتريات والمرتجعات (8 جداول جديدة) مع `CHECK` constraints و`RLS` و`app_user` grants
+- [x] عدادات الترقيم التسلسلي الذري (`INV-`, `PUR-`, `SRT-`, `PRT-`)
+- [x] خصم المخزون الذري الشرطي وتحديث آخر تكلفة شراء وتثبيت لقطة التكلفة والسعر وقت البيع
+- [x] مرتجعات البيع والتوريد (`invoice` و`account`) مع التوزيع النسبي للخصم والضريبة وتسوية الدين أولًا
+- [x] تحديث المعادلات المحاسبية الخمس في `BalanceService` وإضافة `GET /reconciliation/summary`
+- [x] دمج الفواتير والمرتجعات زمنيًا داخل كشوف حساب العملاء والموردين
+- [x] وحدة البريد الإلكتروني `NotificationsModule` (Resend) لإرسال الفواتير وتنبيهات النواقص
+- [x] واجهات `/sales` و`/purchases` مع الطباعة والمرتجعات وإرسال البريد
+- [x] اختبارات مطابقة حية على Neon (`phase3-reconciliation.integration.spec.ts`)
+
+## Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring ⏳
+- [ ] شاشة نقطة البيع السريعة (`/pos`) بالباركود والكيبورد وتعليق السلة (Hold Cart)
+- [ ] دعم إيصالات الطباعة الحرارية `80mm` وفواتير `A4` المحسّنة
+- [ ] ورديات الكاشير (`/shifts`): فتح/إغلاق الوردية، حساب النقد المتوقع، وتقرير Z-Report
+- [ ] تحديث الداشبورد (`/`) وصفحة التقارير (`/reports`) بمؤشرات حية (المبيعات، مجمل/صافي الربح، قيمة المخزون، النواقص)
+- [ ] ربط **Sentry** (`@sentry/nestjs` + `@sentry/react`) لتتبع الأخطاء في الإنتاج
+
+## Phase 5 — Production Deployment & Go-Live Checklist ⏳
+- [ ] تهيئة **Clerk Production** (الدومين المخصص، تفعيل Organizations والأدوار الثلاثة، مفاتيح Live)
+- [ ] تهيئة **Upstash Redis** و**Resend** (توثيق دومين الإرسال) و**Sentry** بمفاتيح Production
+- [ ] تطبيق Drizzle migrations وإنشاء دور `app_user` على فرع Neon `production`
+- [ ] رفع `apps/api` على Railway / Render / Fly.io وضبط متغيرات البيئة و`WEB_ORIGIN`
+- [ ] رفع `apps/web` على Vercel / Cloudflare Pages وضبط `VITE_API_URL` و`VITE_CLERK_PUBLISHABLE_KEY`
+- [ ] اختبار E2E كامل على بيئة الإنتاج (تسجيل متجر جديد، دعوة كاشير، بيع، مرتجع، طباعة، مطابقة)

@@ -8,17 +8,32 @@ import type {
   CreatePartyInput,
   CreatePartyPaymentInput,
   CreateProductInput,
+  CreatePurchaseInput,
+  CreatePurchaseReturnInput,
   CreateSafeTransferInput,
+  CreateSaleInput,
+  CreateSaleReturnInput,
   CreateUnitInput,
+  EmailDispatchResponse,
   ExpenseResponse,
   OwnerTransactionResponse,
   PartyResponse,
   PartyStatementResponse,
+  PaymentStatusFilter,
   ProductResponse,
+  PurchaseDetailResponse,
+  PurchaseResponse,
+  PurchaseReturnResponse,
+  ReconciliationSummaryResponse,
   SafeBalances,
   SafesSummaryResponse,
   SafeTransferResponse,
   SafeType,
+  SaleDetailResponse,
+  SaleResponse,
+  SaleReturnResponse,
+  SendInvoiceEmailInput,
+  SendLowStockAlertInput,
   SubmitOpeningStockInput,
   TenantContextResponse,
   UnitResponse,
@@ -612,4 +627,259 @@ export async function cancelOwnerTransaction(
       fallbackError: 'تعذر إلغاء حركة المالك',
     },
   );
+}
+
+// --- Sales & Sale Returns ---
+
+export interface FetchInvoicesParams {
+  search?: string;
+  partyId?: string;
+  fromDate?: string;
+  toDate?: string;
+  paymentStatus?: PaymentStatusFilter;
+  includeCancelled?: boolean;
+}
+
+function buildInvoicesQuery(params: FetchInvoicesParams | undefined, partyParamName: string): string {
+  const qs = new URLSearchParams();
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.partyId) qs.set(partyParamName, params.partyId);
+  if (params?.fromDate) qs.set('fromDate', params.fromDate);
+  if (params?.toDate) qs.set('toDate', params.toDate);
+  if (params?.paymentStatus && params.paymentStatus !== 'all') {
+    qs.set('paymentStatus', params.paymentStatus);
+  }
+  if (params?.includeCancelled) qs.set('includeCancelled', 'true');
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
+export async function fetchSales(
+  token: string,
+  params?: FetchInvoicesParams,
+): Promise<SaleResponse[]> {
+  return apiRequest<SaleResponse[]>(`/sales${buildInvoicesQuery(params, 'customerId')}`, {
+    method: 'GET',
+    token,
+    fallbackError: 'تعذر تحميل فواتير البيع',
+  });
+}
+
+export async function fetchSaleDetail(
+  token: string,
+  id: string,
+): Promise<SaleDetailResponse> {
+  return apiRequest<SaleDetailResponse>(`/sales/${id}`, {
+    method: 'GET',
+    token,
+    fallbackError: 'تعذر تحميل تفاصيل فاتورة البيع',
+  });
+}
+
+export async function createSale(
+  token: string,
+  input: CreateSaleInput,
+  idempotencyKey: string,
+): Promise<SaleDetailResponse> {
+  return apiRequest<SaleDetailResponse>('/sales', {
+    method: 'POST',
+    token,
+    body: input,
+    idempotencyKey,
+    fallbackError: 'تعذر حفظ فاتورة البيع',
+  });
+}
+
+export async function cancelSale(
+  token: string,
+  id: string,
+  input: CancelRecordInput,
+): Promise<SaleDetailResponse> {
+  return apiRequest<SaleDetailResponse>(`/sales/${id}/cancel`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إلغاء فاتورة البيع',
+  });
+}
+
+export async function sendSaleInvoiceEmail(
+  token: string,
+  id: string,
+  input: SendInvoiceEmailInput,
+): Promise<EmailDispatchResponse> {
+  return apiRequest<EmailDispatchResponse>(`/sales/${id}/email`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إرسال الفاتورة بالبريد الإلكتروني',
+  });
+}
+
+export async function fetchSaleReturns(
+  token: string,
+  params?: Pick<FetchInvoicesParams, 'partyId' | 'fromDate' | 'toDate' | 'includeCancelled'>,
+): Promise<SaleReturnResponse[]> {
+  return apiRequest<SaleReturnResponse[]>(
+    `/returns/sales${buildInvoicesQuery(params, 'customerId')}`,
+    {
+      method: 'GET',
+      token,
+      fallbackError: 'تعذر تحميل مرتجعات البيع',
+    },
+  );
+}
+
+export async function createSaleReturn(
+  token: string,
+  input: CreateSaleReturnInput,
+  idempotencyKey: string,
+): Promise<SaleReturnResponse> {
+  return apiRequest<SaleReturnResponse>('/returns/sales', {
+    method: 'POST',
+    token,
+    body: input,
+    idempotencyKey,
+    fallbackError: 'تعذر تسجيل مرتجع البيع',
+  });
+}
+
+export async function cancelSaleReturn(
+  token: string,
+  id: string,
+  input: CancelRecordInput,
+): Promise<SaleReturnResponse> {
+  return apiRequest<SaleReturnResponse>(`/returns/sales/${id}/cancel`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إلغاء مرتجع البيع',
+  });
+}
+
+// --- Purchases & Purchase Returns ---
+
+export async function fetchPurchases(
+  token: string,
+  params?: FetchInvoicesParams,
+): Promise<PurchaseResponse[]> {
+  return apiRequest<PurchaseResponse[]>(
+    `/purchases${buildInvoicesQuery(params, 'supplierId')}`,
+    {
+      method: 'GET',
+      token,
+      fallbackError: 'تعذر تحميل فواتير المشتريات',
+    },
+  );
+}
+
+export async function fetchPurchaseDetail(
+  token: string,
+  id: string,
+): Promise<PurchaseDetailResponse> {
+  return apiRequest<PurchaseDetailResponse>(`/purchases/${id}`, {
+    method: 'GET',
+    token,
+    fallbackError: 'تعذر تحميل تفاصيل فاتورة المشتريات',
+  });
+}
+
+export async function createPurchase(
+  token: string,
+  input: CreatePurchaseInput,
+  idempotencyKey: string,
+): Promise<PurchaseDetailResponse> {
+  return apiRequest<PurchaseDetailResponse>('/purchases', {
+    method: 'POST',
+    token,
+    body: input,
+    idempotencyKey,
+    fallbackError: 'تعذر حفظ فاتورة المشتريات',
+  });
+}
+
+export async function cancelPurchase(
+  token: string,
+  id: string,
+  input: CancelRecordInput,
+): Promise<PurchaseDetailResponse> {
+  return apiRequest<PurchaseDetailResponse>(`/purchases/${id}/cancel`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إلغاء فاتورة المشتريات',
+  });
+}
+
+export async function fetchPurchaseReturns(
+  token: string,
+  params?: Pick<FetchInvoicesParams, 'partyId' | 'fromDate' | 'toDate' | 'includeCancelled'>,
+): Promise<PurchaseReturnResponse[]> {
+  return apiRequest<PurchaseReturnResponse[]>(
+    `/returns/purchases${buildInvoicesQuery(params, 'supplierId')}`,
+    {
+      method: 'GET',
+      token,
+      fallbackError: 'تعذر تحميل مرتجعات التوريد',
+    },
+  );
+}
+
+export async function createPurchaseReturn(
+  token: string,
+  input: CreatePurchaseReturnInput,
+  idempotencyKey: string,
+): Promise<PurchaseReturnResponse> {
+  return apiRequest<PurchaseReturnResponse>('/returns/purchases', {
+    method: 'POST',
+    token,
+    body: input,
+    idempotencyKey,
+    fallbackError: 'تعذر تسجيل مرتجع التوريد',
+  });
+}
+
+export async function cancelPurchaseReturn(
+  token: string,
+  id: string,
+  input: CancelRecordInput,
+): Promise<PurchaseReturnResponse> {
+  return apiRequest<PurchaseReturnResponse>(`/returns/purchases/${id}/cancel`, {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إلغاء مرتجع التوريد',
+  });
+}
+
+// --- Reconciliation & Notifications ---
+
+export async function fetchReconciliationSummary(
+  token: string,
+  params?: { fromDate?: string; toDate?: string },
+): Promise<ReconciliationSummaryResponse> {
+  const qs = new URLSearchParams();
+  if (params?.fromDate) qs.set('fromDate', params.fromDate);
+  if (params?.toDate) qs.set('toDate', params.toDate);
+  const str = qs.toString();
+  return apiRequest<ReconciliationSummaryResponse>(
+    `/reconciliation/summary${str ? `?${str}` : ''}`,
+    {
+      method: 'GET',
+      token,
+      fallbackError: 'تعذر تحميل ملخص المطابقة المحاسبية',
+    },
+  );
+}
+
+export async function sendLowStockAlert(
+  token: string,
+  input: SendLowStockAlertInput,
+): Promise<EmailDispatchResponse> {
+  return apiRequest<EmailDispatchResponse>('/notifications/low-stock-alert', {
+    method: 'POST',
+    token,
+    body: input,
+    fallbackError: 'تعذر إرسال تنبيه النواقص',
+  });
 }

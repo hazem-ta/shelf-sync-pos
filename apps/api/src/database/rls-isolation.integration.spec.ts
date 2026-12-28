@@ -117,6 +117,6 @@ describe.skipIf(!shouldRunDbTests)(
         }
         await dbService.onModuleDestroy();
       }
-    }, 30_000);
+    }, 60_000);
   },
 );

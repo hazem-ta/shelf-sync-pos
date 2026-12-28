@@ -77,6 +77,14 @@ const envSchema = z
       emptyStringToUndefined,
       z.string().default('pos-assets'),
     ),
+    RESEND_API_KEY: z.preprocess(
+      emptyStringToUndefined,
+      z.string().optional(),
+    ),
+    RESEND_FROM_EMAIL: z.preprocess(
+      emptyStringToUndefined,
+      z.string().default('Shelf Sync POS <onboarding@resend.dev>'),
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== 'production') {
@@ -114,6 +122,8 @@ export interface AppEnv {
   AWS_ENDPOINT_URL_S3?: string;
   AWS_REGION?: string;
   NEON_STORAGE_BUCKET: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL: string;
 }
 
 export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
@@ -139,5 +149,7 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     AWS_ENDPOINT_URL_S3: parsed.AWS_ENDPOINT_URL_S3,
     AWS_REGION: parsed.AWS_REGION,
     NEON_STORAGE_BUCKET: parsed.NEON_STORAGE_BUCKET,
+    RESEND_API_KEY: parsed.RESEND_API_KEY,
+    RESEND_FROM_EMAIL: parsed.RESEND_FROM_EMAIL,
   };
 }

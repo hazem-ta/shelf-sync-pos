@@ -100,7 +100,14 @@ export type PartyResponse = z.infer<typeof partyResponseSchema>;
 
 export const partyStatementEntrySchema = z.object({
   id: z.string(),
-  type: z.enum(['opening_balance', 'payment']),
+  type: z.enum([
+    'opening_balance',
+    'payment',
+    'sale',
+    'purchase',
+    'sale_return',
+    'purchase_return',
+  ]),
   date: z.string(),
   createdAt: z.string(),
   description: z.string(),

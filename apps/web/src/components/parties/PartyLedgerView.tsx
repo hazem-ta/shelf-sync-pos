@@ -116,6 +116,18 @@ const SAFE_LABELS: Record<SafeType, string> = {
   card: 'خزنة البطاقات',
 };
 
+const STATEMENT_TYPE_META: Record<
+  PartyStatementEntry['type'],
+  { label: string; variant: 'default' | 'secondary' | 'outline' | 'warning' | 'success' }
+> = {
+  opening_balance: { label: 'رصيد افتتاحي', variant: 'outline' },
+  payment: { label: 'دفعة', variant: 'success' },
+  sale: { label: 'فاتورة بيع', variant: 'default' },
+  purchase: { label: 'فاتورة مشتريات', variant: 'default' },
+  sale_return: { label: 'مرتجع بيع', variant: 'warning' },
+  purchase_return: { label: 'مرتجع توريد', variant: 'warning' },
+};
+
 const INPUT_CLASS =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -1236,8 +1248,13 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
                           {displayDate(entry.date)}
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className={cn(isCancelled && 'line-through')}>
-                            {entry.description}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={STATEMENT_TYPE_META[entry.type].variant} className="text-[10px]">
+                              {STATEMENT_TYPE_META[entry.type].label}
+                            </Badge>
+                            <span className={cn(isCancelled && 'line-through')}>
+                              {entry.description}
+                            </span>
                           </div>
                           {entry.cancelReason ? (
                             <div className="mt-0.5 text-xs text-destructive">
