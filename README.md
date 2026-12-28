@@ -10,6 +10,7 @@
 - [my_docs/PROJECT_DOCS.md](my_docs/PROJECT_DOCS.md) — وثيقة المشروع والنطاق والمعادلات المحاسبية الخمس
 - [my_docs/ARCHITECTURE.md](my_docs/ARCHITECTURE.md) — البنية المعمارية والخدمات المُدارة وخارطة الطريق
 - [my_docs/ROADMAP.md](my_docs/ROADMAP.md) — خارطة الطريق الموحّدة وحالة كل مرحلة حتى الإطلاق
+- [my_docs/DEPLOYMENT.md](my_docs/DEPLOYMENT.md) — دليل النشر الفعلي على Neon `production` وRender وVercel/Cloudflare
 - [my_docs/SETUP_AND_SERVICES.md](my_docs/SETUP_AND_SERVICES.md) — دليل التشغيل وإعداد Neon وClerk وUpstash وResend وSentry
 
 ## التشغيل السريع

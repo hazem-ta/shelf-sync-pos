@@ -35,6 +35,10 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_ORIGIN: z.string().default('http://localhost:5173'),
+    ENABLE_SWAGGER: z.preprocess(
+      emptyStringToUndefined,
+      z.enum(['true', 'false']).optional(),
+    ),
     DATABASE_URL: z.preprocess(emptyStringToUndefined, z.string().optional()),
     DATABASE_URL_UNPOOLED: z.preprocess(
       emptyStringToUndefined,
@@ -118,6 +122,7 @@ export interface AppEnv {
   NODE_ENV: 'development' | 'test' | 'production';
   PORT: number;
   WEB_ORIGIN: string;
+  ENABLE_SWAGGER: boolean;
   DATABASE_URL?: string;
   DATABASE_URL_UNPOOLED?: string;
   DATABASE_URL_APP_USER?: string;
@@ -147,6 +152,10 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     NODE_ENV: parsed.NODE_ENV,
     PORT: parsed.PORT,
     WEB_ORIGIN: parsed.WEB_ORIGIN,
+    ENABLE_SWAGGER:
+      parsed.ENABLE_SWAGGER !== undefined
+        ? parsed.ENABLE_SWAGGER === 'true'
+        : parsed.NODE_ENV !== 'production',
     DATABASE_URL: parsed.DATABASE_URL,
     DATABASE_URL_UNPOOLED: parsed.DATABASE_URL_UNPOOLED,
     DATABASE_URL_APP_USER: parsed.DATABASE_URL_APP_USER,

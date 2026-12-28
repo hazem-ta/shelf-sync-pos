@@ -42,10 +42,12 @@
 - [x] ربط **Sentry** (`@sentry/nestjs` + `@sentry/react`) مع fallback آمن عند عدم ضبط DSN
 - [x] اختبار تكامل حي على Neon (`phase4-shifts-reports.integration.spec.ts`)
 
-## Phase 5 — Production Deployment & Go-Live Checklist ⏳
-- [ ] تهيئة **Clerk Production** (الدومين المخصص، تفعيل Organizations والأدوار الثلاثة، مفاتيح Live)
-- [ ] تهيئة **Upstash Redis** و**Resend** (توثيق دومين الإرسال) و**Sentry** بمفاتيح Production
-- [ ] تطبيق Drizzle migrations وإنشاء دور `app_user` على فرع Neon `production`
-- [ ] رفع `apps/api` على Railway / Render / Fly.io وضبط متغيرات البيئة و`WEB_ORIGIN`
-- [ ] رفع `apps/web` على Vercel / Cloudflare Pages وضبط `VITE_API_URL` و`VITE_CLERK_PUBLISHABLE_KEY`
-- [ ] اختبار E2E كامل على بيئة الإنتاج (تسجيل متجر جديد، دعوة كاشير، بيع، مرتجع، طباعة، مطابقة)
+## Phase 5 — Production Deployment & Go-Live Checklist ⏳ (Code & Config Ready)
+- [x] تجهيز تأمين الخادم للإنتاج (`enableShutdownHooks`, ترويسات أمان HTTP، إيقاف Swagger `/docs` تلقائياً في الإنتاج عبر `ENABLE_SWAGGER`)
+- [x] ملفات الاستضافة والحاويات: `Dockerfile`, `.dockerignore`, `render.yaml`, `apps/web/vercel.json`, `apps/web/public/_redirects`
+- [x] إعداد GitHub Actions CI (`.github/workflows/ci.yml`: `typecheck`, `test`, `build`)
+- [x] دليل الإطلاق الكامل (`my_docs/DEPLOYMENT.md`)
+- [ ] تهيئة حساب **Clerk Production** (مفاتيح Live، دومين مخصص، والأدوار الثلاثة)
+- [ ] تطبيق الهجرات وإنشاء دور `app_user` على فرع Neon `production` (يدوياً من [DEPLOYMENT.md](DEPLOYMENT.md))
+- [ ] ربط حسابات الاستضافة (Render/Railway للخادم + Vercel/Cloudflare للواجهة) ومفاتيح Upstash / Resend / Sentry
+- [ ] تنفيذ قائمة التحقق بعد الإطلاق (Post-Deploy Smoke Test)

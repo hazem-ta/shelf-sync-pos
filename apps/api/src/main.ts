@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/nestjs';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { loadEnv } from './config/env';
 
@@ -18,6 +19,18 @@ async function bootstrap(): Promise<void> {
   }
 
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=()',
+    );
+    next();
+  });
 
   app.use(cookieParser());
   app.enableCors({
@@ -27,15 +40,17 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Shelf Sync POS API')
-    .setDescription('Multi-tenant Arabic RTL Cloud SaaS POS REST API')
-    .setVersion('0.1.0')
-    .addBearerAuth()
-    .build();
+  if (env.ENABLE_SWAGGER) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Shelf Sync POS API')
+      .setDescription('Multi-tenant Arabic RTL Cloud SaaS POS REST API')
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, document);
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, document);
+  }
 
   await app.listen(env.PORT, '0.0.0.0');
 }

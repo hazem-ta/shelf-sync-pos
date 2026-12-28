@@ -1,0 +1,13 @@
+.git
+node_modules
+**/node_modules
+.env
+.env.*
+apps/web/dist
+apps/api/dist
+packages/shared/dist
+my_docs
+assets
+.agents
+.neon
+*.tsbuildinfo

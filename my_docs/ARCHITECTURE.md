@@ -44,6 +44,6 @@
 - **Phase 2 — Catalog, Parties, Safes, Concurrency Locks & Neon Object Storage** ✅
 - **Phase 3 — Sales, Purchases, Returns, Resend Emails & 5-Equation Reconciliation** ✅
 - **Phase 4 — POS Checkout UX, Cashier Shifts, Reports & Sentry Monitoring** ✅
-- **Phase 5 — Production Deployment & Go-Live Checklist**
+- **Phase 5 — Production Deployment & Go-Live Checklist** (Configs, API Hardening & CI ✅ — awaiting live provider keys/hosting)
 
-See [ROADMAP.md](ROADMAP.md) for the detailed checklist.
+See [ROADMAP.md](ROADMAP.md) and [DEPLOYMENT.md](DEPLOYMENT.md) for the detailed checklists.
