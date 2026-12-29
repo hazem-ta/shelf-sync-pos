@@ -160,7 +160,7 @@ function OnboardingWizard({
             <div>
               <p className="font-bold">يلزم تسجيل الدخول لحفظ إعدادات المتجر</p>
               <p className="text-xs text-amber-800 sm:text-sm">
-                سجّل الدخول واختر المتجر (المؤسسة) من الشريط العلوي لإكمال التهيئة.
+                سجّل الدخول بحسابك لإكمال تهيئة متجرك.
               </p>
             </div>
           </div>

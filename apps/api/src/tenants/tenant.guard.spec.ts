@@ -13,9 +13,28 @@ function makeContext(req: Partial<AuthenticatedRequest>): ExecutionContext {
 }
 
 describe('TenantGuard', () => {
-  it('rejects requests without an active Clerk organization', async () => {
+  it('rejects requests without an authenticated user or organization', async () => {
     const tenantsService = {
       resolveOrProvisionByClerkOrg: vi.fn(),
+    } as unknown as TenantsService;
+
+    const guard = new TenantGuard(tenantsService);
+    const req: Partial<AuthenticatedRequest> = {};
+
+    await expect(guard.canActivate(makeContext(req))).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('provisions and attaches a personal tenant when no Clerk organization is present', async () => {
+    const resolveOrProvisionByClerkOrg = vi.fn().mockResolvedValue({
+      id: '22222222-2222-4222-8222-222222222222',
+      clerkOrgId: 'personal:user_1',
+      planTier: 'free',
+      planStatus: 'trial',
+    });
+    const tenantsService = {
+      resolveOrProvisionByClerkOrg,
     } as unknown as TenantsService;
 
     const guard = new TenantGuard(tenantsService);
@@ -28,9 +47,14 @@ describe('TenantGuard', () => {
       },
     };
 
-    await expect(guard.canActivate(makeContext(req))).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(guard.canActivate(makeContext(req))).resolves.toBe(true);
+    expect(resolveOrProvisionByClerkOrg).toHaveBeenCalledWith('personal:user_1');
+    expect(req.tenant).toEqual({
+      id: '22222222-2222-4222-8222-222222222222',
+      clerkOrgId: 'personal:user_1',
+      planTier: 'free',
+      planStatus: 'trial',
+    });
   });
 
   it('rejects suspended tenant subscriptions', async () => {

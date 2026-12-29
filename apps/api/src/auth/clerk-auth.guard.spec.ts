@@ -124,4 +124,23 @@ describe('ClerkAuthGuard', () => {
       permissions: new Set(['pos:sell', 'catalog:read']),
     });
   });
+
+  it('grants full owner permissions to personal accounts without an organization', async () => {
+    const payload: ClerkJwtPayload = {
+      sub: 'user_personal',
+    };
+    const verifier = vi.fn<ClerkTokenVerifier>().mockResolvedValue(payload);
+    const guard = new ClerkAuthGuard(verifier, 'sk_test_secret');
+    const { context, request } = createHttpContext('Bearer personal-token');
+
+    const allowed = await guard.canActivate(context);
+
+    expect(allowed).toBe(true);
+    expect(request.auth).toEqual({
+      userId: 'user_personal',
+      clerkOrgId: null,
+      role: 'owner',
+      permissions: new Set(ROLE_PERMISSIONS.owner),
+    });
+  });
 });

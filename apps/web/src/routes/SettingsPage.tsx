@@ -87,7 +87,7 @@ function SettingsSessionBanner({
             <div className="space-y-0.5">
               <p className="font-bold">يلزم تسجيل الدخول لإدارة إعدادات المتجر</p>
               <p className="text-xs text-amber-800 sm:text-sm">
-                سجّل الدخول بحسابك ثم اختر المتجر (المؤسسة) من الشريط العلوي.
+                سجّل الدخول بحسابك للوصول إلى إعدادات متجرك.
               </p>
             </div>
           </div>
@@ -106,9 +106,9 @@ function SettingsSessionBanner({
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <div className="space-y-0.5">
-              <p className="font-bold">اختر المتجر (المؤسسة) أولاً</p>
+              <p className="font-bold">جاري تجهيز بيانات المتجر...</p>
               <p className="text-xs text-amber-800 sm:text-sm">
-                استخدم محوّل المؤسسات في الشريط العلوي لتحديد المتجر النشط قبل تعديل الإعدادات.
+                يرجى الانتظار لحظة أو تسجيل الدخول مرة أخرى قبل تعديل الإعدادات.
               </p>
             </div>
           </div>

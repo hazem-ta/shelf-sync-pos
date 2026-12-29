@@ -17,14 +17,18 @@ export class TenantGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const clerkOrgId = req.auth?.clerkOrgId;
+    const tenantKey =
+      req.auth?.clerkOrgId ||
+      (req.auth?.userId ? `personal:${req.auth.userId}` : null);
 
-    if (!clerkOrgId) {
-      throw new ForbiddenException('Active organization is required');
+    if (!tenantKey) {
+      throw new ForbiddenException(
+        'Authenticated user or organization is required',
+      );
     }
 
     const tenant =
-      await this.tenantsService.resolveOrProvisionByClerkOrg(clerkOrgId);
+      await this.tenantsService.resolveOrProvisionByClerkOrg(tenantKey);
 
     if (tenant.planStatus === 'suspended') {
       throw new ForbiddenException('Tenant subscription is suspended');

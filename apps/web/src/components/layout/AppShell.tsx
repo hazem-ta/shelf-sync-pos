@@ -1,5 +1,4 @@
 import {
-  OrganizationSwitcher,
   Show,
   UserButton,
   useAuth,
@@ -81,11 +80,6 @@ function ClerkHeaderAuth() {
   return (
     <div className="flex items-center gap-2">
       <Show when="signed-in">
-        <OrganizationSwitcher
-          hidePersonal
-          afterCreateOrganizationUrl="/onboarding"
-          afterSelectOrganizationUrl="/"
-        />
         <UserButton />
       </Show>
       <Show when="signed-out">
@@ -334,11 +328,12 @@ function AppShellView({
 }
 
 function ClerkAwareAppShell() {
-  const { isSignedIn, orgId, getToken } = useAuth();
+  const { isSignedIn, orgId, userId, getToken } = useAuth();
   const resolveToken = useCallback(async () => (await getToken()) ?? null, [getToken]);
+  const activeTenantKey = orgId ?? (userId ? `personal:${userId}` : null);
 
   const tenantQuery = useQuery({
-    queryKey: ['tenant-context', orgId],
+    queryKey: ['tenant-context', activeTenantKey],
     queryFn: async () => {
       const token = await resolveToken();
       if (!token) {
@@ -346,7 +341,7 @@ function ClerkAwareAppShell() {
       }
       return fetchTenantContext(token);
     },
-    enabled: Boolean(isSignedIn && orgId),
+    enabled: Boolean(isSignedIn && activeTenantKey),
     retry: 1,
   });
 
@@ -355,7 +350,7 @@ function ClerkAwareAppShell() {
       tenantContext={tenantQuery.data}
       showClerkAuth
       isSignedIn={Boolean(isSignedIn)}
-      orgId={orgId ?? null}
+      orgId={activeTenantKey}
       getToken={resolveToken}
       isLoadingContext={tenantQuery.isLoading}
       contextError={

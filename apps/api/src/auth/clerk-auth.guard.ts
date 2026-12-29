@@ -82,6 +82,8 @@ export class ClerkAuthGuard implements CanActivate {
     }
 
     const clerkOrgId = payload.org_id ?? payload.o?.id ?? null;
+    const normalizedOrgId =
+      clerkOrgId && clerkOrgId.trim().length > 0 ? clerkOrgId.trim() : null;
     const rawRole = payload.org_role ?? payload.o?.rol;
     const rawPerms = payload.org_permissions ?? payload.o?.per;
     const explicitPermissions = Array.isArray(rawPerms)
@@ -93,12 +95,14 @@ export class ClerkAuthGuard implements CanActivate {
             .filter(Boolean)
         : undefined;
 
-    const role = normalizeClerkRole(rawRole);
-    const permissions = resolvePermissions(role, explicitPermissions);
+    const role = normalizedOrgId ? normalizeClerkRole(rawRole) : 'owner';
+    const permissions = normalizedOrgId
+      ? resolvePermissions(role, explicitPermissions)
+      : resolvePermissions('owner');
 
     req.auth = {
       userId,
-      clerkOrgId: clerkOrgId && clerkOrgId.trim().length > 0 ? clerkOrgId : null,
+      clerkOrgId: normalizedOrgId,
       role,
       permissions,
     };

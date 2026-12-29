@@ -127,10 +127,9 @@ function SessionGateBanner({
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <div className="space-y-0.5">
-              <p className="font-bold">اختر المتجر (المؤسسة) أولاً</p>
+              <p className="font-bold">جاري تجهيز بيانات المتجر...</p>
               <p className="text-xs text-amber-800 sm:text-sm">
-                استخدم محوّل المؤسسات في الشريط العلوي لتحديد المتجر النشط أو إنشاء متجر جديد قبل
-                إدارة المنتجات.
+                يرجى الانتظار لحظة أو تسجيل الدخول مرة أخرى قبل إدارة المنتجات.
               </p>
             </div>
           </div>
