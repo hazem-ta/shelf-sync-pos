@@ -101,6 +101,12 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/SettingsPage'), 'SettingsPage'),
 });
 
+const welcomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/welcome',
+  component: lazyRouteComponent(() => import('@/routes/LandingPage'), 'LandingPage'),
+});
+
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
@@ -121,6 +127,7 @@ const onboardingRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  welcomeRoute,
   posRoute,
   salesRoute,
   purchasesRoute,

@@ -36,6 +36,7 @@ import { fetchHealth, fetchTenantContext } from '@/lib/api';
 import { isClerkConfigured } from '@/lib/clerk';
 import { TenantSessionProvider } from '@/lib/tenant-session';
 import { cn } from '@/lib/utils';
+import { LandingPage } from '@/routes/LandingPage';
 
 export type NavPath =
   | '/'
@@ -328,9 +329,13 @@ function AppShellView({
 }
 
 function ClerkAwareAppShell() {
-  const { isSignedIn, orgId, userId, getToken } = useAuth();
+  const { isLoaded, isSignedIn, orgId, userId, getToken } = useAuth();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const resolveToken = useCallback(async () => (await getToken()) ?? null, [getToken]);
   const activeTenantKey = orgId ?? (userId ? `personal:${userId}` : null);
+
+  const isPublicLanding =
+    pathname === '/welcome' || (pathname === '/' && isLoaded && !isSignedIn);
 
   const tenantQuery = useQuery({
     queryKey: ['tenant-context', activeTenantKey],
@@ -341,9 +346,29 @@ function ClerkAwareAppShell() {
       }
       return fetchTenantContext(token);
     },
-    enabled: Boolean(isSignedIn && activeTenantKey),
+    enabled: Boolean(isSignedIn && activeTenantKey && !isPublicLanding),
     retry: 1,
   });
+
+  if (pathname === '/welcome') {
+    return <LandingPage />;
+  }
+
+  if (pathname === '/') {
+    if (!isLoaded) {
+      return (
+        <div
+          dir="rtl"
+          className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-sm text-muted-foreground"
+        >
+          جاري التحميل...
+        </div>
+      );
+    }
+    if (!isSignedIn) {
+      return <LandingPage />;
+    }
+  }
 
   return (
     <AppShellView
@@ -368,6 +393,12 @@ function ClerkAwareAppShell() {
 const NOOP_GET_TOKEN = async () => null;
 
 export function AppShell() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+
+  if (pathname === '/welcome') {
+    return <LandingPage />;
+  }
+
   if (isClerkConfigured) {
     return <ClerkAwareAppShell />;
   }
