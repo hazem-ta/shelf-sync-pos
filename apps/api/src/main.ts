@@ -21,6 +21,13 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
 
+  const httpInstance = app.getHttpAdapter().getInstance() as {
+    disable?: (setting: string) => void;
+    set?: (setting: string, val: unknown) => void;
+  };
+  httpInstance?.disable?.('x-powered-by');
+  httpInstance?.set?.('trust proxy', 1);
+
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -29,6 +36,12 @@ async function bootstrap(): Promise<void> {
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=()',
     );
+    if (env.NODE_ENV === 'production') {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains',
+      );
+    }
     next();
   });
 

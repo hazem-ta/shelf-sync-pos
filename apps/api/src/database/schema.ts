@@ -90,6 +90,7 @@ export const idempotencyKeys = pgTable(
       table.tenantId,
       table.key,
     ),
+    index('idempotency_keys_created_at_idx').on(table.createdAt),
   ],
 );
 
@@ -189,6 +190,9 @@ export const products = pgTable(
     ),
     uniqueIndex('products_tenant_sku_uidx').on(table.tenantId, table.sku),
     index('products_tenant_category_idx').on(table.tenantId, table.categoryId),
+    index('products_tenant_active_name_idx')
+      .on(table.tenantId, table.name)
+      .where(sql`${table.isActive} = true`),
     check('products_stock_non_negative', sql`${table.stockQty} >= 0`),
     check(
       'products_opening_stock_non_negative',
@@ -305,6 +309,9 @@ export const customerPayments = pgTable(
       table.customerId,
       table.date,
     ),
+    index('customer_payments_tenant_cashier_created_idx')
+      .on(table.tenantId, table.createdByUserId, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
     check('customer_payments_amount_positive', sql`${table.amount} > 0`),
     check(
       'customer_payments_safe_type_valid',
@@ -371,6 +378,9 @@ export const expenses = pgTable(
   },
   (table) => [
     index('expenses_tenant_date_idx').on(table.tenantId, table.date),
+    index('expenses_tenant_cashier_created_idx')
+      .on(table.tenantId, table.createdByUserId, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
     check('expenses_amount_positive', sql`${table.amount} > 0`),
     check(
       'expenses_safe_type_valid',
@@ -489,6 +499,12 @@ export const sales = pgTable(
       table.invoiceNo,
     ),
     index('sales_tenant_date_idx').on(table.tenantId, table.date),
+    index('sales_tenant_active_date_created_idx')
+      .on(table.tenantId, table.date, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
+    index('sales_tenant_cashier_created_idx')
+      .on(table.tenantId, table.createdByUserId, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
     index('sales_tenant_customer_date_idx').on(
       table.tenantId,
       table.customerId,
@@ -619,6 +635,9 @@ export const purchases = pgTable(
       table.purchaseNo,
     ),
     index('purchases_tenant_date_idx').on(table.tenantId, table.date),
+    index('purchases_tenant_active_date_created_idx')
+      .on(table.tenantId, table.date, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
     index('purchases_tenant_supplier_date_idx').on(
       table.tenantId,
       table.supplierId,
@@ -753,6 +772,9 @@ export const saleReturns = pgTable(
       table.returnNo,
     ),
     index('sale_returns_tenant_date_idx').on(table.tenantId, table.date),
+    index('sale_returns_tenant_cashier_created_idx')
+      .on(table.tenantId, table.createdByUserId, table.createdAt)
+      .where(sql`${table.cancelledAt} IS NULL`),
     index('sale_returns_tenant_sale_idx').on(table.tenantId, table.saleId),
     index('sale_returns_tenant_customer_idx').on(
       table.tenantId,

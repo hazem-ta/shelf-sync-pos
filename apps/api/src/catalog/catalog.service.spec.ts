@@ -357,7 +357,10 @@ describe('CatalogService', () => {
           .fn()
           .mockReturnValueOnce(createSelectChain([]))
           .mockReturnValueOnce(
-            createSelectChain([{ id: PRODUCT_ID_1 }, { id: PRODUCT_ID_2 }]),
+            createSelectChain([
+              { id: PRODUCT_ID_1, isActive: true },
+              { id: PRODUCT_ID_2, isActive: true },
+            ]),
           ),
         update: vi.fn(() => ({
           set: vi.fn((values: Record<string, unknown>) => {

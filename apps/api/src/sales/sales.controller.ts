@@ -42,7 +42,8 @@ export class SalesController {
   async listSales(
     @Req() req: AuthenticatedRequest,
     @Query('search') search?: string,
-    @Query('customerId') customerId?: string,
+    @Query('customerId', new ParseUUIDPipe({ optional: true }))
+    customerId?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
     @Query('paymentStatus') paymentStatus?: PaymentStatusFilter,

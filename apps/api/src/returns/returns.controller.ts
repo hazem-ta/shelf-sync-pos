@@ -41,7 +41,8 @@ export class ReturnsController {
     @Req() req: AuthenticatedRequest,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
-    @Query('customerId') customerId?: string,
+    @Query('customerId', new ParseUUIDPipe({ optional: true }))
+    customerId?: string,
     @Query('includeCancelled') includeCancelled?: string,
   ): Promise<SaleReturnResponse[]> {
     return this.returnsService.listSaleReturns(req.tenant!.id, req.auth!, {
@@ -84,12 +85,13 @@ export class ReturnsController {
   }
 
   @Get('purchases')
-  @RequirePermissions('returns:manage')
+  @RequirePermissions('returns:manage', 'purchases:manage')
   async listPurchaseReturns(
     @Req() req: AuthenticatedRequest,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
-    @Query('supplierId') supplierId?: string,
+    @Query('supplierId', new ParseUUIDPipe({ optional: true }))
+    supplierId?: string,
     @Query('includeCancelled') includeCancelled?: string,
   ): Promise<PurchaseReturnResponse[]> {
     return this.returnsService.listPurchaseReturns(req.tenant!.id, {
@@ -101,7 +103,7 @@ export class ReturnsController {
   }
 
   @Post('purchases')
-  @RequirePermissions('returns:manage')
+  @RequirePermissions('returns:manage', 'purchases:manage')
   async createPurchaseReturn(
     @Req() req: AuthenticatedRequest,
     @Body() body: unknown,
@@ -117,7 +119,7 @@ export class ReturnsController {
 
   @Post('purchases/:id/cancel')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions('returns:manage')
+  @RequirePermissions('returns:manage', 'purchases:manage')
   async cancelPurchaseReturn(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,

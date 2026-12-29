@@ -42,7 +42,8 @@ export class PurchasesController {
   async listPurchases(
     @Req() req: AuthenticatedRequest,
     @Query('search') search?: string,
-    @Query('supplierId') supplierId?: string,
+    @Query('supplierId', new ParseUUIDPipe({ optional: true }))
+    supplierId?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
     @Query('paymentStatus') paymentStatus?: PaymentStatusFilter,

@@ -270,6 +270,7 @@ export class SafesService {
           statusCode: 201,
         },
         async () => {
+          await this.balanceService.lockSafes(tx, tenantId);
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -280,7 +281,6 @@ export class SafesService {
           );
           this.balanceService.assertSafeEnabled(input.safeType, settings);
 
-          await this.balanceService.lockSafes(tx, tenantId);
           const balances = await this.balanceService.computeSafeBalances(
             tx,
             tenantId,
@@ -346,6 +346,14 @@ export class SafesService {
         throw new BadRequestException('تم إلغاء هذا المصروف مسبقاً');
       }
 
+      if (existing.safeType === 'card') {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
+      }
+
       const [updated] = await tx
         .update(expenses)
         .set({
@@ -390,6 +398,7 @@ export class SafesService {
           statusCode: 201,
         },
         async () => {
+          await this.balanceService.lockSafes(tx, tenantId);
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -401,7 +410,6 @@ export class SafesService {
           this.balanceService.assertSafeEnabled(input.fromSafeType, settings);
           this.balanceService.assertSafeEnabled(input.toSafeType, settings);
 
-          await this.balanceService.lockSafes(tx, tenantId);
           const balances = await this.balanceService.computeSafeBalances(
             tx,
             tenantId,
@@ -470,6 +478,14 @@ export class SafesService {
         throw new BadRequestException('تم إلغاء هذا التحويل مسبقاً');
       }
 
+      if (existing.fromSafeType === 'card') {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
+      }
+
       const balances = await this.balanceService.computeSafeBalances(
         tx,
         tenantId,
@@ -528,6 +544,7 @@ export class SafesService {
           statusCode: 201,
         },
         async () => {
+          await this.balanceService.lockSafes(tx, tenantId);
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -537,8 +554,6 @@ export class SafesService {
             settings.timezone,
           );
           this.balanceService.assertSafeEnabled(input.safeType, settings);
-
-          await this.balanceService.lockSafes(tx, tenantId);
 
           if (input.type === 'withdrawal') {
             const balances = await this.balanceService.computeSafeBalances(
@@ -607,6 +622,14 @@ export class SafesService {
 
       if (existing.cancelledAt !== null) {
         throw new BadRequestException('تم إلغاء هذه الحركة مسبقاً');
+      }
+
+      if (existing.type === 'withdrawal' && existing.safeType === 'card') {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
       }
 
       if (existing.type === 'deposit') {

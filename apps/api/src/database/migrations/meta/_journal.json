@@ -43,6 +43,13 @@
       "when": 1798491668440,
       "tag": "0005_wise_kree",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798524477683,
+      "tag": "0006_complex_proteus",
+      "breakpoints": true
     }
   ]
 }

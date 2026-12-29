@@ -29,7 +29,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -175,6 +175,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
   const [paymentDate, setPaymentDate] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
   const [paymentFormError, setPaymentFormError] = useState<string | null>(null);
+  const paymentIdemKeyRef = useRef<string>(createIdempotencyKey());
 
   // Statement Modal state
   const [statementParty, setStatementParty] = useState<PartyResponse | null>(null);
@@ -190,6 +191,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
 
   const canManageParties = can('parties:manage');
   const canReadParties = can('parties:read');
+  const canViewMode = mode === 'supplier' ? canManageParties : canReadParties;
   const canAddParty =
     mode === 'customer' ? canManageParties || can('pos:sell') : canManageParties;
 
@@ -221,7 +223,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
         ? fetchCustomers(token, params)
         : fetchSuppliers(token, params);
     },
-    enabled: sessionReady && (!tenantContext || canReadParties),
+    enabled: sessionReady && Boolean(tenantContext) && canViewMode,
   });
 
   const statementQuery = useQuery({
@@ -242,13 +244,20 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
   });
 
   async function invalidateLedgerQueries(partyId?: string) {
-    await queryClient.invalidateQueries({ queryKey: ['parties', mode, orgId] });
-    if (partyId) {
-      await queryClient.invalidateQueries({
-        queryKey: ['party-statement', mode, orgId, partyId],
-      });
-    }
-    await queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['parties', mode, orgId] }),
+      ...(partyId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: ['party-statement', mode, orgId, partyId],
+            }),
+          ]
+        : []),
+      queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['active-shift', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['reports-overview', orgId] }),
+    ]);
   }
 
   const savePartyMutation = useMutation({
@@ -325,6 +334,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
         : createSupplierPayment(token, payload.partyId, input, payload.idempotencyKey);
     },
     onSuccess: async (result) => {
+      paymentIdemKeyRef.current = createIdempotencyKey();
       await invalidateLedgerQueries(result.payment.partyId);
       setPaymentParty(null);
       setPaymentFormError(null);
@@ -384,6 +394,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
   }
 
   function openPaymentModal(party: PartyResponse) {
+    paymentIdemKeyRef.current = createIdempotencyKey();
     setPaymentParty(party);
     setPaymentSafeType('cash');
     setPaymentAmountText('');
@@ -474,7 +485,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
       amount: parsedAmount,
       date: paymentDate,
       notes: paymentNotes.trim(),
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: paymentIdemKeyRef.current,
     });
   }
 
@@ -573,7 +584,7 @@ export function PartyLedgerView({ mode }: PartyLedgerViewProps) {
     );
   }
 
-  if (tenantContext && !canReadParties) {
+  if (tenantContext && !canViewMode) {
     return (
       <Card className="border-amber-200 bg-amber-50/40">
         <CardHeader>

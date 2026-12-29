@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TIMEZONE,
   formatMoney,
   moneyInput,
   parseMoney,
@@ -27,15 +28,26 @@ import { cn } from '@/lib/utils';
 const INPUT_CLASS =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-function formatDateTime(iso: string | null): string {
+function formatDateTime(iso: string | null, timeZone: string): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('en-GB', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  try {
+    return new Date(iso).toLocaleString('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return new Date(iso).toLocaleString('en-GB', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
 }
 
 function varianceBadge(variance: number | null, currency: string) {
@@ -43,14 +55,16 @@ function varianceBadge(variance: number | null, currency: string) {
   if (variance === 0) return <Badge variant="success">مطابق</Badge>;
   if (variance > 0) {
     return (
-      <Badge variant="default" dir="ltr">
-        +{formatMoney(variance, currency)} زيادة
+      <Badge variant="default" className="gap-1">
+        <span>زيادة</span>
+        <span dir="ltr" className="tabular-nums">+{formatMoney(variance, currency)}</span>
       </Badge>
     );
   }
   return (
-    <Badge variant="destructive" dir="ltr">
-      {formatMoney(variance, currency)} عجز
+    <Badge variant="destructive" className="gap-1">
+      <span>عجز</span>
+      <span dir="ltr" className="tabular-nums">{formatMoney(variance, currency)}</span>
     </Badge>
   );
 }
@@ -71,9 +85,11 @@ export function ShiftsPage() {
 
   const [zReportShift, setZReportShift] = useState<ShiftResponse | null>(null);
 
+  const timezone = tenantContext?.settings.timezone || DEFAULT_TIMEZONE;
   const currencyLabel = tenantContext?.settings.currencyLabel || 'ج.م';
   const userId = tenantContext?.user.id;
   const canSell = can('pos:sell');
+  const canViewAllShifts = can('reports:operational');
   const sessionReady = Boolean(clerkConfigured && isSignedIn && orgId);
 
   const shiftsQuery = useQuery({
@@ -83,7 +99,7 @@ export function ShiftsPage() {
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
       return fetchShifts(token);
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
   });
 
   const openMutation = useMutation({
@@ -217,7 +233,7 @@ export function ShiftsPage() {
               <CardTitle className="flex items-center gap-2 text-emerald-900">
                 <Badge variant="success">وردية مفتوحة</Badge>
                 <span className="text-sm font-normal text-emerald-800" dir="ltr">
-                  {formatDateTime(myActiveShift.openedAt)}
+                  {formatDateTime(myActiveShift.openedAt, timezone)}
                 </span>
               </CardTitle>
               <CardDescription className="mt-1 text-emerald-800">
@@ -323,6 +339,16 @@ export function ShiftsPage() {
         </CardHeader>
         {shiftsQuery.isLoading ? (
           <CardContent className="py-10 text-center text-sm text-muted-foreground">جاري التحميل...</CardContent>
+        ) : shiftsQuery.isError ? (
+          <CardContent className="p-5">
+            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>
+                تعذر تحميل سجل الورديات:{' '}
+                {shiftsQuery.error instanceof Error ? shiftsQuery.error.message : 'خطأ غير معروف'}
+              </span>
+            </div>
+          </CardContent>
         ) : shifts.length === 0 ? (
           <CardContent className="py-10 text-center text-sm text-muted-foreground">لا توجد ورديات مسجلة بعد.</CardContent>
         ) : (
@@ -331,6 +357,7 @@ export function ShiftsPage() {
               <thead className="border-b border-border bg-muted/50 text-xs font-bold text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">الحالة</th>
+                  {canViewAllShifts ? <th className="px-4 py-3">الكاشير</th> : null}
                   <th className="px-4 py-3">وقت الفتح</th>
                   <th className="px-4 py-3">وقت الإغلاق</th>
                   <th className="px-4 py-3">الفواتير</th>
@@ -348,8 +375,15 @@ export function ShiftsPage() {
                         {shift.status === 'open' ? 'مفتوحة' : 'مغلقة'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-xs tabular-nums" dir="ltr">{formatDateTime(shift.openedAt)}</td>
-                    <td className="px-4 py-3 text-xs tabular-nums" dir="ltr">{formatDateTime(shift.closedAt)}</td>
+                    {canViewAllShifts ? (
+                      <td className="px-4 py-3 text-xs">
+                        {userId && shift.cashierUserId === userId
+                          ? 'أنت'
+                          : <span dir="ltr" className="font-mono text-muted-foreground">{shift.cashierUserId.slice(-8)}</span>}
+                      </td>
+                    ) : null}
+                    <td className="px-4 py-3 text-xs tabular-nums" dir="ltr">{formatDateTime(shift.openedAt, timezone)}</td>
+                    <td className="px-4 py-3 text-xs tabular-nums" dir="ltr">{formatDateTime(shift.closedAt, timezone)}</td>
                     <td className="px-4 py-3 tabular-nums">{shift.salesCount}</td>
                     <td className="px-4 py-3 font-bold tabular-nums" dir="ltr">{formatMoney(shift.expectedCash, currencyLabel)}</td>
                     <td className="px-4 py-3 tabular-nums" dir="ltr">
@@ -451,6 +485,7 @@ export function ShiftsPage() {
         onClose={() => setZReportShift(null)}
         title="تقرير إغلاق الوردية (Z-Report)"
         maxWidth="lg"
+        hideChromeOnPrint
         footer={
           <div className="no-print flex gap-2">
             <Button onClick={() => window.print()}>
@@ -467,7 +502,7 @@ export function ShiftsPage() {
               <h3 className="font-bold text-base">{tenantContext?.settings.shopName || 'Shelf Sync POS'}</h3>
               <p className="text-xs text-muted-foreground">ملخص حركة وردية الكاشير</p>
               <p className="text-xs tabular-nums" dir="ltr">
-                {formatDateTime(zReportShift.openedAt)} → {zReportShift.closedAt ? formatDateTime(zReportShift.closedAt) : 'مفتوحة الآن'}
+                {formatDateTime(zReportShift.openedAt, timezone)} → {zReportShift.closedAt ? formatDateTime(zReportShift.closedAt, timezone) : 'مفتوحة الآن'}
               </p>
             </div>
             <div className="space-y-1.5 tabular-nums">

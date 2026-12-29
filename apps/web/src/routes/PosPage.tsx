@@ -96,6 +96,11 @@ export function PosPage() {
   const [autoFillCash, setAutoFillCash] = useState(true);
   const [notes, setNotes] = useState('');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const checkoutIdemKeyRef = useRef<string>(createIdempotencyKey());
+
+  const resetCheckoutIdemKey = useCallback(() => {
+    checkoutIdemKeyRef.current = createIdempotencyKey();
+  }, []);
 
   // Held carts
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
@@ -162,7 +167,7 @@ export function PosPage() {
         search: productSearch.trim() || undefined,
       });
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
   });
 
   const categoriesQuery = useQuery({
@@ -172,7 +177,7 @@ export function PosPage() {
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
       return fetchCategories(token);
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
   });
 
   const customersQuery = useQuery({
@@ -182,7 +187,7 @@ export function PosPage() {
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
       return fetchCustomers(token);
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
   });
 
   const activeShiftQuery = useQuery({
@@ -192,40 +197,61 @@ export function PosPage() {
       if (!token) return null;
       return fetchActiveShift(token);
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
     refetchInterval: 60_000,
   });
 
-  const addProductToCart = useCallback((product: ProductResponse) => {
-    setCheckoutError(null);
-    setScannerError(null);
-    setCart((prev) => {
-      const existingIdx = prev.findIndex(
-        (i) => i.productId === product.id && i.unitType === 'minor',
-      );
-      if (existingIdx >= 0) {
-        return prev.map((item, idx) =>
-          idx === existingIdx ? { ...item, qty: item.qty + 1 } : item,
-        );
+  const addProductToCart = useCallback(
+    (product: ProductResponse) => {
+      setCheckoutError(null);
+      setScannerError(null);
+      if (product.stockQty <= 0) {
+        setScannerError(`الصنف "${product.name}" غير متوفر بالمخزون حالياً.`);
+        return;
       }
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          name: product.name,
-          minorUnitLabel: product.minorUnitLabel,
-          majorUnitLabel: product.majorUnitLabel,
-          majorFactor: product.majorFactor,
-          minorSellPrice: product.minorSellPrice,
-          majorSellPrice: product.majorSellPrice,
-          stockQty: product.stockQty,
-          unitType: 'minor',
-          qty: 1,
-          unitPrice: product.minorSellPrice,
-        },
-      ];
-    });
-  }, []);
+      resetCheckoutIdemKey();
+      setCart((prev) => {
+        const usedBase = prev
+          .filter((i) => i.productId === product.id)
+          .reduce(
+            (sum, i) =>
+              sum + i.qty * (i.unitType === 'major' ? (i.majorFactor ?? 1) : 1),
+            0,
+          );
+        if (usedBase + 1 > product.stockQty) {
+          setCheckoutError(
+            `الكمية المطلوبة من "${product.name}" تتجاوز المخزون المتاح (${product.stockQty} ${product.minorUnitLabel}).`,
+          );
+          return prev;
+        }
+        const existingIdx = prev.findIndex(
+          (i) => i.productId === product.id && i.unitType === 'minor',
+        );
+        if (existingIdx >= 0) {
+          return prev.map((item, idx) =>
+            idx === existingIdx ? { ...item, qty: item.qty + 1 } : item,
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            name: product.name,
+            minorUnitLabel: product.minorUnitLabel,
+            majorUnitLabel: product.majorUnitLabel,
+            majorFactor: product.majorFactor,
+            minorSellPrice: product.minorSellPrice,
+            majorSellPrice: product.majorSellPrice,
+            stockQty: product.stockQty,
+            unitType: 'minor',
+            qty: 1,
+            unitPrice: product.minorSellPrice,
+          },
+        ];
+      });
+    },
+    [resetCheckoutIdemKey],
+  );
 
   const totals = useMemo(() => {
     const subtotal = cart.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
@@ -271,10 +297,11 @@ export function PosPage() {
           paidCard: totals.paidCard,
           notes: notes.trim(),
         },
-        createIdempotencyKey(),
+        checkoutIdemKeyRef.current,
       );
     },
     onSuccess: async (created) => {
+      resetCheckoutIdemKey();
       setCompletedSale(created);
       setCart([]);
       setCustomerId('');
@@ -291,6 +318,8 @@ export function PosPage() {
         queryClient.invalidateQueries({ queryKey: ['active-shift', orgId] }),
         queryClient.invalidateQueries({ queryKey: ['dashboard-summary', orgId] }),
         queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] }),
+        queryClient.invalidateQueries({ queryKey: ['parties', 'customer', orgId] }),
+        queryClient.invalidateQueries({ queryKey: ['reports-overview', orgId] }),
       ]);
       scannerRef.current?.focus();
     },
@@ -322,6 +351,8 @@ export function PosPage() {
   }, [cart.length, customerId, saleMutation, totals]);
 
   useEffect(() => {
+    const anyModalOpen = heldModalOpen || newCustomerOpen || Boolean(completedSale);
+    if (anyModalOpen) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'F2') {
         e.preventDefault();
@@ -333,7 +364,7 @@ export function PosPage() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleCheckout]);
+  }, [handleCheckout, heldModalOpen, newCustomerOpen, completedSale]);
 
   async function handleBarcodeScan(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -373,10 +404,16 @@ export function PosPage() {
   }
 
   function handleResumeCart(held: HeldCart) {
+    resetCheckoutIdemKey();
     setCart(held.items);
     setCustomerId(held.customerId);
     setDiscountText(held.discountText);
     setNotes(held.notes);
+    setAutoFillCash(true);
+    setPaidCashText('');
+    setPaidWalletText('0');
+    setPaidCardText('0');
+    setCheckoutError(null);
     persistHeldCarts(heldCarts.filter((h) => h.id !== held.id));
     setHeldModalOpen(false);
   }
@@ -527,6 +564,13 @@ export function PosPage() {
 
           {productsQuery.isLoading ? (
             <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">جاري تحميل الأصناف...</CardContent></Card>
+          ) : productsQuery.isError ? (
+            <Card>
+              <CardContent className="p-5 text-sm text-destructive">
+                تعذر تحميل الأصناف:{' '}
+                {productsQuery.error instanceof Error ? productsQuery.error.message : 'خطأ غير معروف'}
+              </CardContent>
+            </Card>
           ) : products.length === 0 ? (
             <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">لا توجد أصناف مطابقة.</CardContent></Card>
           ) : (
@@ -656,13 +700,14 @@ export function PosPage() {
                             variant="outline"
                             size="icon"
                             className="h-7 w-7"
-                            onClick={() =>
+                            onClick={() => {
+                              resetCheckoutIdemKey();
                               setCart((prev) =>
                                 prev.map((it, i) =>
                                   i === idx ? { ...it, qty: Math.max(1, it.qty - 1) } : it,
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Minus className="h-3 w-3" />
                           </Button>
@@ -672,11 +717,27 @@ export function PosPage() {
                             variant="outline"
                             size="icon"
                             className="h-7 w-7"
-                            onClick={() =>
+                            onClick={() => {
+                              setCheckoutError(null);
+                              const factor = item.unitType === 'major' ? (item.majorFactor ?? 1) : 1;
+                              const usedBase = cart
+                                .filter((c) => c.productId === item.productId)
+                                .reduce(
+                                  (sum, c) =>
+                                    sum + c.qty * (c.unitType === 'major' ? (c.majorFactor ?? 1) : 1),
+                                  0,
+                                );
+                              if (usedBase + factor > item.stockQty) {
+                                setCheckoutError(
+                                  `الكمية المطلوبة من "${item.name}" تتجاوز المخزون المتاح (${item.stockQty} ${item.minorUnitLabel}).`,
+                                );
+                                return;
+                              }
+                              resetCheckoutIdemKey();
                               setCart((prev) =>
                                 prev.map((it, i) => (i === idx ? { ...it, qty: it.qty + 1 } : it)),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Plus className="h-3 w-3" />
                           </Button>
@@ -687,20 +748,48 @@ export function PosPage() {
                             value={item.unitType}
                             onChange={(e) => {
                               const nextType = e.target.value as UnitType;
-                              setCart((prev) =>
-                                prev.map((it, i) =>
+                              setCheckoutError(null);
+                              const currentFactor = item.unitType === 'major' ? (item.majorFactor ?? 1) : 1;
+                              const nextFactor = nextType === 'major' ? (item.majorFactor ?? 1) : 1;
+                              const otherBase = cart
+                                .filter((c, i) => c.productId === item.productId && i !== idx)
+                                .reduce(
+                                  (sum, c) =>
+                                    sum + c.qty * (c.unitType === 'major' ? (c.majorFactor ?? 1) : 1),
+                                  0,
+                                );
+                              if (otherBase + item.qty * nextFactor > item.stockQty) {
+                                setCheckoutError(
+                                  `المخزون المتاح من "${item.name}" (${item.stockQty} ${item.minorUnitLabel}) لا يكفي للتبديل للوحدة المختارة.`,
+                                );
+                                return;
+                              }
+                              if (currentFactor === nextFactor) return;
+                              resetCheckoutIdemKey();
+                              setCart((prev) => {
+                                const nextPrice =
+                                  nextType === 'major'
+                                    ? (item.majorSellPrice ?? item.minorSellPrice * (item.majorFactor ?? 1))
+                                    : item.minorSellPrice;
+                                const mergeIdx = prev.findIndex(
+                                  (c, i) =>
+                                    i !== idx &&
+                                    c.productId === item.productId &&
+                                    c.unitType === nextType,
+                                );
+                                if (mergeIdx >= 0) {
+                                  return prev
+                                    .map((it, i) =>
+                                      i === mergeIdx ? { ...it, qty: it.qty + item.qty } : it,
+                                    )
+                                    .filter((_, i) => i !== idx);
+                                }
+                                return prev.map((it, i) =>
                                   i === idx
-                                    ? {
-                                        ...it,
-                                        unitType: nextType,
-                                        unitPrice:
-                                          nextType === 'major'
-                                            ? (it.majorSellPrice ?? it.minorSellPrice * (it.majorFactor ?? 1))
-                                            : it.minorSellPrice,
-                                      }
+                                    ? { ...it, unitType: nextType, unitPrice: nextPrice }
                                     : it,
-                                ),
-                              );
+                                );
+                              });
                             }}
                             className="h-7 rounded-md border border-input bg-background px-2 text-[11px]"
                           >
@@ -755,8 +844,15 @@ export function PosPage() {
                       dir="ltr"
                       value={paidWalletText}
                       onChange={(e) => {
-                        setAutoFillCash(false);
-                        setPaidWalletText(e.target.value);
+                        const val = e.target.value;
+                        if (autoFillCash) {
+                          const nextWallet = parseMoney(val || '0') ?? 0;
+                          const currCard = parseMoney(paidCardText || '0') ?? 0;
+                          setPaidCashText(moneyInput(Math.max(0, totals.total - nextWallet - currCard)));
+                          setAutoFillCash(false);
+                        }
+                        resetCheckoutIdemKey();
+                        setPaidWalletText(val);
                       }}
                       className={cn(INPUT_CLASS, 'h-8 mt-0.5 text-xs')}
                     />
@@ -769,8 +865,15 @@ export function PosPage() {
                         dir="ltr"
                         value={paidCardText}
                         onChange={(e) => {
-                          setAutoFillCash(false);
-                          setPaidCardText(e.target.value);
+                          const val = e.target.value;
+                          if (autoFillCash) {
+                            const nextCard = parseMoney(val || '0') ?? 0;
+                            const currWallet = parseMoney(paidWalletText || '0') ?? 0;
+                            setPaidCashText(moneyInput(Math.max(0, totals.total - currWallet - nextCard)));
+                            setAutoFillCash(false);
+                          }
+                          resetCheckoutIdemKey();
+                          setPaidCardText(val);
                         }}
                         className={cn(INPUT_CLASS, 'h-8 mt-0.5 text-xs')}
                       />
@@ -886,6 +989,7 @@ export function PosPage() {
         onClose={() => setCompletedSale(null)}
         title={completedSale ? `تم إصدار الفاتورة ${completedSale.invoiceNo}` : 'إيصال البيع'}
         maxWidth="2xl"
+        hideChromeOnPrint
         footer={
           <div className="no-print flex flex-wrap items-center gap-2">
             <Button

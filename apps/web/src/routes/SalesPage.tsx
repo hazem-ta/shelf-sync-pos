@@ -31,7 +31,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
+import { InvoicePrintSheet } from '@/components/pos/InvoicePrintSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -113,6 +114,8 @@ export function SalesPage() {
   const [salePaidCardText, setSalePaidCardText] = useState('0');
   const [saleNotes, setSaleNotes] = useState('');
   const [saleFormError, setSaleFormError] = useState<string | null>(null);
+  const saleIdemKeyRef = useRef<string>(createIdempotencyKey());
+  const returnIdemKeyRef = useRef<string>(createIdempotencyKey());
 
   // Sale Detail Modal
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
@@ -176,7 +179,7 @@ export function SalesPage() {
         includeCancelled,
       });
     },
-    enabled: sessionReady && (!tenantContext || canSell),
+    enabled: sessionReady && Boolean(tenantContext) && canSell,
   });
 
   const returnsQuery = useQuery({
@@ -190,7 +193,7 @@ export function SalesPage() {
         includeCancelled,
       });
     },
-    enabled: sessionReady && canManageReturns && tab === 'returns',
+    enabled: sessionReady && Boolean(tenantContext) && canManageReturns && tab === 'returns',
   });
 
   const productsQuery = useQuery({
@@ -238,6 +241,9 @@ export function SalesPage() {
       queryClient.invalidateQueries({ queryKey: ['parties', 'customer', orgId] }),
       queryClient.invalidateQueries({ queryKey: ['party-statement', 'customer', orgId] }),
       queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['active-shift', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['reports-overview', orgId] }),
     ]);
   }
 
@@ -271,9 +277,10 @@ export function SalesPage() {
     mutationFn: async (payload: Parameters<typeof createSale>[1]) => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
-      return createSale(token, payload, createIdempotencyKey());
+      return createSale(token, payload, saleIdemKeyRef.current);
     },
     onSuccess: async (created) => {
+      saleIdemKeyRef.current = createIdempotencyKey();
       await invalidateAll();
       setNewSaleOpen(false);
       setSaleFormError(null);
@@ -288,9 +295,10 @@ export function SalesPage() {
     mutationFn: async (payload: Parameters<typeof createSaleReturn>[1]) => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
-      return createSaleReturn(token, payload, createIdempotencyKey());
+      return createSaleReturn(token, payload, returnIdemKeyRef.current);
     },
     onSuccess: async () => {
+      returnIdemKeyRef.current = createIdempotencyKey();
       await invalidateAll();
       setReturningSale(null);
       setAccountReturnOpen(false);
@@ -345,6 +353,7 @@ export function SalesPage() {
   });
 
   function openNewSaleModal() {
+    saleIdemKeyRef.current = createIdempotencyKey();
     setSaleCustomerId('');
     setSaleDate(todayInputInTz(timezone));
     setSaleLines([{ productId: '', unitType: 'minor', qtyText: '1', unitPriceText: '' }]);
@@ -435,6 +444,7 @@ export function SalesPage() {
   }
 
   function openInvoiceReturn(sale: SaleDetailResponse) {
+    returnIdemKeyRef.current = createIdempotencyKey();
     const initial: Record<string, string> = {};
     for (const item of sale.items) {
       initial[item.id] = '0';
@@ -595,6 +605,7 @@ export function SalesPage() {
               <Button
                 variant="outline"
                 onClick={() => {
+                  returnIdemKeyRef.current = createIdempotencyKey();
                   setAccCustomerId('');
                   setAccLines([{ productId: '', unitType: 'minor', qtyText: '1', unitPriceText: '' }]);
                   setAccDate(todayInputInTz(timezone));
@@ -780,6 +791,10 @@ export function SalesPage() {
           {returnsQuery.isLoading ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">
               جاري تحميل مرتجعات البيع...
+            </CardContent>
+          ) : returnsQuery.isError ? (
+            <CardContent className="p-5">
+              <ErrorAlert message={returnsQuery.error instanceof Error ? returnsQuery.error.message : 'تعذر التحميل'} />
             </CardContent>
           ) : saleReturns.length === 0 ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">
@@ -1081,6 +1096,7 @@ export function SalesPage() {
         onClose={() => setSelectedSaleId(null)}
         title={saleDetailQuery.data ? `فاتورة بيع ${saleDetailQuery.data.invoiceNo}` : 'تفاصيل الفاتورة'}
         maxWidth="2xl"
+        hideChromeOnPrint
         footer={
           saleDetailQuery.data ? (
             <div className="no-print flex flex-wrap gap-2">
@@ -1137,43 +1153,18 @@ export function SalesPage() {
         {detailError ? <ErrorAlert message={detailError} /> : null}
         {saleDetailQuery.isLoading ? (
           <p className="py-6 text-center text-sm text-muted-foreground">جاري التحميل...</p>
+        ) : saleDetailQuery.isError ? (
+          <ErrorAlert message={saleDetailQuery.error instanceof Error ? saleDetailQuery.error.message : 'تعذر تحميل تفاصيل الفاتورة'} />
         ) : saleDetailQuery.data ? (
-          <div className="space-y-4">
-            <div className="grid gap-2 text-sm sm:grid-cols-3">
-              <div>العميل: <strong>{saleDetailQuery.data.customerNameSnapshot || 'عميل نقدي'}</strong></div>
-              <div>التاريخ: <strong dir="ltr">{displayDate(saleDetailQuery.data.date)}</strong></div>
-              <div>الحالة: {statusBadgeForInvoice(saleDetailQuery.data)}</div>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-right text-sm">
-                <thead className="border-b border-border bg-muted/50 text-xs font-bold">
-                  <tr>
-                    <th className="px-3 py-2">الصنف</th>
-                    <th className="px-3 py-2">الكمية</th>
-                    <th className="px-3 py-2">المرتجع</th>
-                    <th className="px-3 py-2">السعر</th>
-                    <th className="px-3 py-2">الإجمالي</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {saleDetailQuery.data.items.map((item) => (
-                    <tr key={item.id}>
-                      <td className="px-3 py-2">{item.productNameSnapshot}</td>
-                      <td className="px-3 py-2">{item.qty} {item.unitLabelSnapshot}</td>
-                      <td className="px-3 py-2">{item.returnedQty}</td>
-                      <td className="px-3 py-2 tabular-nums" dir="ltr">{formatMoney(item.unitPrice, currencyLabel)}</td>
-                      <td className="px-3 py-2 font-bold tabular-nums" dir="ltr">{formatMoney(item.lineTotal, currencyLabel)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="grid gap-2 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-3">
-              <div>الإجمالي: <strong dir="ltr">{formatMoney(saleDetailQuery.data.total, currencyLabel)}</strong></div>
-              <div>المدفوع: <strong dir="ltr">{formatMoney(saleDetailQuery.data.paidTotal, currencyLabel)}</strong></div>
-              <div>المتبقي: <strong dir="ltr">{formatMoney(saleDetailQuery.data.remainingAmount, currencyLabel)}</strong></div>
-            </div>
-          </div>
+          <InvoicePrintSheet
+            sale={saleDetailQuery.data}
+            format={tenantContext?.settings.printFormat ?? 'a4'}
+            shopName={tenantContext?.settings.shopName || 'Shelf Sync POS'}
+            shopAddress={tenantContext?.settings.shopAddress}
+            shopPhone={tenantContext?.settings.shopPhone}
+            logoUrl={tenantContext?.settings.logoUrl}
+            currencyLabel={currencyLabel}
+          />
         ) : null}
       </Modal>
 

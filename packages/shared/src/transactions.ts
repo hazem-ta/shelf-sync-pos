@@ -30,6 +30,7 @@ const safePositiveWholeQty = z
   .number()
   .int('يجب أن تكون الكمية رقماً صحيحاً')
   .min(1, 'الكمية يجب أن تكون 1 على الأقل')
+  .max(1_000_000_000, 'الكمية تتجاوز الحد المسموح')
   .refine(Number.isSafeInteger, 'الكمية تتجاوز الحد الآمن');
 
 const nullableUuid = z.preprocess(
@@ -59,8 +60,17 @@ function assertSafeNonNegativeInt(value: number, label: string): number {
   return value;
 }
 
+function divHalfUpBigInt(numerator: bigint, denominator: bigint): number {
+  const rounded = (2n * numerator + denominator) / (2n * denominator);
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError(`Result exceeds MAX_SAFE_INTEGER: ${rounded}`);
+  }
+  return Number(rounded);
+}
+
 /**
- * Computes integer tax amount in piastres using half-up rounding: Math.round((taxableAmount * taxRateBps) / 10000).
+ * Computes integer tax amount in piastres using exact BigInt half-up rounding:
+ * round((taxableAmount * taxRateBps) / 10000).
  */
 export function computeTaxAmount(
   taxableAmount: number,
@@ -71,12 +81,15 @@ export function computeTaxAmount(
   if (taxRateBps === 0 || taxableAmount === 0) {
     return 0;
   }
-  const result = Math.round((taxableAmount * taxRateBps) / 10000);
+  const result = divHalfUpBigInt(
+    BigInt(taxableAmount) * BigInt(taxRateBps),
+    10_000n,
+  );
   return assertSafeNonNegativeInt(result, 'taxAmount');
 }
 
 /**
- * Computes base (minor unit) cost from a unit cost and its conversion factor.
+ * Computes base (minor unit) cost from a unit cost and its conversion factor using exact BigInt half-up rounding.
  */
 export function computeBaseUnitCost(
   unitCost: number,
@@ -88,12 +101,13 @@ export function computeBaseUnitCost(
       `unitFactor must be a safe integer >= 1: ${unitFactor}`,
     );
   }
-  const result = Math.round(unitCost / unitFactor);
+  const result = divHalfUpBigInt(BigInt(unitCost), BigInt(unitFactor));
   return assertSafeNonNegativeInt(result, 'baseUnitCost');
 }
 
 /**
- * Computes proportional integer share: whole > 0 ? Math.round((part * total) / whole) : 0.
+ * Computes proportional integer share using exact BigInt half-up rounding:
+ * whole > 0 ? round((part * total) / whole) : 0.
  */
 export function computeProportionalShare(
   part: number,
@@ -106,7 +120,7 @@ export function computeProportionalShare(
   if (whole === 0 || part === 0 || total === 0) {
     return 0;
   }
-  const result = Math.round((part * total) / whole);
+  const result = divHalfUpBigInt(BigInt(part) * BigInt(total), BigInt(whole));
   return assertSafeNonNegativeInt(result, 'proportionalShare');
 }
 

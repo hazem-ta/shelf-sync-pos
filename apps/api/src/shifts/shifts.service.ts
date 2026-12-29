@@ -41,6 +41,17 @@ export class ShiftsService {
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
   ) {}
 
+  private async getDbClockTimestamp(tx: TenantTransaction): Promise<Date> {
+    const res = await tx.execute<{ now: Date | string }>(
+      sql`SELECT clock_timestamp() AS now`,
+    );
+    const raw = res.rows[0]?.now;
+    if (raw instanceof Date) {
+      return raw;
+    }
+    return raw ? new Date(raw) : new Date();
+  }
+
   async computeShiftWindowMetrics(
     tx: TenantTransaction,
     tenantId: string,
@@ -59,16 +70,67 @@ export class ShiftsService {
       cash_returns_total: string;
       cash_expenses_total: string;
     }>(sql`
+      WITH
+        s_agg AS (
+          SELECT
+            COUNT(*) AS sales_count,
+            COALESCE(SUM(s.total), 0) AS sales_total,
+            COALESCE(SUM(s.paid_cash), 0) AS cash_sales_total,
+            COALESCE(SUM(s.paid_wallet), 0) AS wallet_sales_total,
+            COALESCE(SUM(s.paid_card), 0) AS card_sales_total,
+            COALESCE(SUM(s.remaining_amount), 0) AS credit_sales_total
+          FROM sales s
+          WHERE s.tenant_id = ${tenantId}
+            AND s.created_by_user_id = ${cashierUserId}
+            AND s.cancelled_at IS NULL
+            AND s.created_at >= ${openedAt}
+            AND s.created_at <= ${endTime}
+        ),
+        cp_agg AS (
+          SELECT COALESCE(SUM(cp.amount), 0) AS total
+          FROM customer_payments cp
+          WHERE cp.tenant_id = ${tenantId}
+            AND cp.created_by_user_id = ${cashierUserId}
+            AND cp.cancelled_at IS NULL
+            AND cp.safe_type = 'cash'
+            AND cp.created_at >= ${openedAt}
+            AND cp.created_at <= ${endTime}
+        ),
+        sr_agg AS (
+          SELECT COALESCE(SUM(sr.cash_refund), 0) AS total
+          FROM sale_returns sr
+          WHERE sr.tenant_id = ${tenantId}
+            AND sr.created_by_user_id = ${cashierUserId}
+            AND sr.cancelled_at IS NULL
+            AND sr.refund_safe_type = 'cash'
+            AND sr.cash_refund > 0
+            AND sr.created_at >= ${openedAt}
+            AND sr.created_at <= ${endTime}
+        ),
+        e_agg AS (
+          SELECT COALESCE(SUM(e.amount), 0) AS total
+          FROM expenses e
+          WHERE e.tenant_id = ${tenantId}
+            AND e.created_by_user_id = ${cashierUserId}
+            AND e.cancelled_at IS NULL
+            AND e.safe_type = 'cash'
+            AND e.created_at >= ${openedAt}
+            AND e.created_at <= ${endTime}
+        )
       SELECT
-        COALESCE((SELECT COUNT(*) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS sales_count,
-        COALESCE((SELECT SUM(s.total) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS sales_total,
-        COALESCE((SELECT SUM(s.paid_cash) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS cash_sales_total,
-        COALESCE((SELECT SUM(s.paid_wallet) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS wallet_sales_total,
-        COALESCE((SELECT SUM(s.paid_card) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS card_sales_total,
-        COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.created_by_user_id = ${cashierUserId} AND s.cancelled_at IS NULL AND s.created_at >= ${openedAt} AND s.created_at <= ${endTime}), 0)::bigint::text AS credit_sales_total,
-        COALESCE((SELECT SUM(cp.amount) FROM customer_payments cp WHERE cp.tenant_id = ${tenantId} AND cp.created_by_user_id = ${cashierUserId} AND cp.cancelled_at IS NULL AND cp.safe_type = 'cash' AND cp.created_at >= ${openedAt} AND cp.created_at <= ${endTime}), 0)::bigint::text AS cash_customer_payments_total,
-        COALESCE((SELECT SUM(sr.cash_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.created_by_user_id = ${cashierUserId} AND sr.cancelled_at IS NULL AND sr.refund_safe_type = 'cash' AND sr.cash_refund > 0 AND sr.created_at >= ${openedAt} AND sr.created_at <= ${endTime}), 0)::bigint::text AS cash_returns_total,
-        COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.tenant_id = ${tenantId} AND e.created_by_user_id = ${cashierUserId} AND e.cancelled_at IS NULL AND e.safe_type = 'cash' AND e.created_at >= ${openedAt} AND e.created_at <= ${endTime}), 0)::bigint::text AS cash_expenses_total
+        s_agg.sales_count::bigint::text AS sales_count,
+        s_agg.sales_total::bigint::text AS sales_total,
+        s_agg.cash_sales_total::bigint::text AS cash_sales_total,
+        s_agg.wallet_sales_total::bigint::text AS wallet_sales_total,
+        s_agg.card_sales_total::bigint::text AS card_sales_total,
+        s_agg.credit_sales_total::bigint::text AS credit_sales_total,
+        cp_agg.total::bigint::text AS cash_customer_payments_total,
+        sr_agg.total::bigint::text AS cash_returns_total,
+        e_agg.total::bigint::text AS cash_expenses_total
+      FROM s_agg
+      CROSS JOIN cp_agg
+      CROSS JOIN sr_agg
+      CROSS JOIN e_agg
     `);
 
     const row = result.rows[0];
@@ -162,7 +224,8 @@ export class ShiftsService {
         .orderBy(desc(cashierShifts.openedAt))
         .limit(100);
 
-      const now = new Date();
+      const hasOpenShifts = rows.some((row) => row.status === 'open');
+      const now = hasOpenShifts ? await this.getDbClockTimestamp(tx) : new Date();
       const results: ShiftResponse[] = [];
       for (const row of rows) {
         if (row.status === 'open') {
@@ -203,12 +266,13 @@ export class ShiftsService {
       return null;
     }
 
+    const now = await this.getDbClockTimestamp(tx);
     const metrics = await this.computeShiftWindowMetrics(
       tx,
       tenantId,
       row.cashierUserId,
       row.openedAt,
-      new Date(),
+      now,
     );
     return this.formatOpenShift(row, metrics);
   }
@@ -298,6 +362,8 @@ export class ShiftsService {
     const input: CloseShiftInput = parsed.data;
 
     return this.databaseService.withTenant(tenantId, async (tx) => {
+      // Canonical lock order: safes -> shift (serializes against in-flight cash sales/payments/returns/expenses)
+      await acquireAdvisoryLock(tx, `safes:${tenantId}`);
       await acquireAdvisoryLock(tx, `shift:${tenantId}:${shiftId}`);
 
       const [existing] = await tx
@@ -325,7 +391,7 @@ export class ShiftsService {
         throw new BadRequestException('تم إغلاق هذه الوردية مسبقاً');
       }
 
-      const closedAt = new Date();
+      const closedAt = await this.getDbClockTimestamp(tx);
       const metrics = await this.computeShiftWindowMetrics(
         tx,
         tenantId,

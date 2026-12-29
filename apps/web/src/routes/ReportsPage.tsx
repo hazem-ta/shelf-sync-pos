@@ -14,7 +14,7 @@ import {
   Mail,
   Printer,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -42,14 +42,17 @@ export function ReportsPage() {
 
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
+  const datesCustomizedRef = useRef(false);
 
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [alertEmail, setAlertEmail] = useState('');
   const [alertStatus, setAlertStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    setFromDate(`${today.slice(0, 7)}-01`);
-    setToDate(today);
+    if (!datesCustomizedRef.current) {
+      setFromDate(`${today.slice(0, 7)}-01`);
+      setToDate(today);
+    }
   }, [today]);
 
   const canViewReports = can('reports:operational');
@@ -63,7 +66,7 @@ export function ReportsPage() {
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
       return fetchReportsOverview(token, { fromDate, toDate });
     },
-    enabled: sessionReady && (!tenantContext || canViewReports) && Boolean(fromDate && toDate),
+    enabled: sessionReady && Boolean(tenantContext) && canViewReports && Boolean(fromDate && toDate),
   });
 
   const alertMutation = useMutation({
@@ -138,17 +141,49 @@ export function ReportsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm" />
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              datesCustomizedRef.current = true;
+              setFromDate(e.target.value);
+            }}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          />
           <span className="text-sm text-muted-foreground">إلى</span>
-          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm" />
-          <Button variant="outline" size="sm" onClick={() => { setFromDate(today); setToDate(today); }}>اليوم</Button>
-          <Button variant="outline" size="sm" onClick={() => { setFromDate(shiftDays(today, -6)); setToDate(today); }}>آخر 7 أيام</Button>
-          <Button variant="outline" size="sm" onClick={() => { setFromDate(`${today.slice(0, 7)}-01`); setToDate(today); }}>هذا الشهر</Button>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              datesCustomizedRef.current = true;
+              setToDate(e.target.value);
+            }}
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          />
+          <Button variant="outline" size="sm" onClick={() => { datesCustomizedRef.current = true; setFromDate(today); setToDate(today); }}>اليوم</Button>
+          <Button variant="outline" size="sm" onClick={() => { datesCustomizedRef.current = true; setFromDate(shiftDays(today, -6)); setToDate(today); }}>آخر 7 أيام</Button>
+          <Button variant="outline" size="sm" onClick={() => { datesCustomizedRef.current = true; setFromDate(`${today.slice(0, 7)}-01`); setToDate(today); }}>هذا الشهر</Button>
         </div>
       </section>
 
+      <div className="print-only border-b border-border pb-3 text-center">
+        <h2 className="text-lg font-bold">{tenantContext?.settings.shopName || 'Shelf Sync POS'}</h2>
+        <p className="text-xs text-muted-foreground">
+          تقرير الفترة من <span dir="ltr">{fromDate}</span> إلى <span dir="ltr">{toDate}</span>
+        </p>
+      </div>
+
       {overviewQuery.isLoading ? (
         <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">جاري حساب التقارير...</CardContent></Card>
+      ) : overviewQuery.isError ? (
+        <Card>
+          <CardContent className="p-5">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              تعذر تحميل التقارير:{' '}
+              {overviewQuery.error instanceof Error ? overviewQuery.error.message : 'خطأ غير معروف'}
+            </div>
+          </CardContent>
+        </Card>
       ) : !data ? null : (
         <>
           {/* 5-Equation Reconciliation Health Banner */}
@@ -228,7 +263,7 @@ export function ReportsPage() {
                 <div className="flex justify-between"><span>إجمالي المبيعات</span><strong dir="ltr">{formatMoney(data.salesSummary.grossSalesTotal, currencyLabel)}</strong></div>
                 <div className="flex justify-between"><span>الخصومات</span><span dir="ltr">{formatMoney(data.salesSummary.discountsTotal, currencyLabel)}</span></div>
                 <div className="flex justify-between"><span>المرتجعات ({data.salesSummary.returnsCount})</span><span dir="ltr">{formatMoney(data.salesSummary.returnsTotal, currencyLabel)}</span></div>
-                <div className="flex justify-between border-t border-border pt-2"><span>صافي المحصل نقداً</span><strong dir="ltr" className="text-emerald-700">{formatMoney(data.salesSummary.netCollectedTotal, currencyLabel)}</strong></div>
+                <div className="flex justify-between border-t border-border pt-2"><span>صافي المحصل من المبيعات (كل الخزن)</span><strong dir="ltr" className="text-emerald-700">{formatMoney(data.salesSummary.netCollectedTotal, currencyLabel)}</strong></div>
                 <div className="flex justify-between"><span>الآجل الجديد</span><strong dir="ltr" className="text-amber-700">{formatMoney(data.salesSummary.creditIssuedTotal, currencyLabel)}</strong></div>
               </CardContent>
             </Card>
@@ -240,7 +275,7 @@ export function ReportsPage() {
               {data.topProducts.length === 0 ? (
                 <CardContent className="py-8 text-center text-sm text-muted-foreground">لا توجد مبيعات في هذه الفترة.</CardContent>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full text-right text-sm">
                     <thead className="border-b border-border bg-muted/50 text-xs font-bold">
                       <tr>
@@ -307,7 +342,7 @@ export function ReportsPage() {
               </div>
 
               {data.inventoryValuation.lowStockProducts.length > 0 ? (
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div className="overflow-x-auto print:overflow-visible rounded-lg border border-border">
                   <table className="w-full text-right text-sm">
                     <thead className="border-b border-border bg-amber-50/60 text-xs font-bold">
                       <tr>

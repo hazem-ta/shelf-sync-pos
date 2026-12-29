@@ -28,7 +28,7 @@ describe('pg-helpers', () => {
   });
 
   describe('acquireAdvisoryLock', () => {
-    it('executes pg_advisory_xact_lock(hashtext($1)) inside the transaction', async () => {
+    it('executes pg_advisory_xact_lock(hashtextextended($1, 0)) inside the transaction', async () => {
       const executed: SQL[] = [];
       const mockTx = {
         execute: vi.fn(async (query: SQL) => {
@@ -41,7 +41,9 @@ describe('pg-helpers', () => {
 
       expect(executed).toHaveLength(1);
       const compiled = new PgDialect().sqlToQuery(executed[0]);
-      expect(compiled.sql).toBe('SELECT pg_advisory_xact_lock(hashtext($1))');
+      expect(compiled.sql).toBe(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      );
       expect(compiled.params).toEqual(['tenant-1:safe:cash']);
     });
   });

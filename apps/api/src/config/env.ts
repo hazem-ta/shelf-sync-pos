@@ -116,6 +116,28 @@ const envSchema = z
         message: 'CLERK_SECRET_KEY is required in production',
       });
     }
+    if (!data.DATABASE_URL_APP_USER) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DATABASE_URL_APP_USER'],
+        message:
+          'DATABASE_URL_APP_USER (non-bypass app_user role) is required in production so RLS is enforced',
+      });
+    }
+    const origins = data.WEB_ORIGIN.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (
+      origins.length === 0 ||
+      origins.some((o) => o === '*' || /localhost|127\.0\.0\.1/.test(o))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WEB_ORIGIN'],
+        message:
+          'WEB_ORIGIN must be an explicit non-localhost origin list in production (no wildcard)',
+      });
+    }
   });
 
 export interface AppEnv {
@@ -141,7 +163,7 @@ export interface AppEnv {
   SENTRY_ENVIRONMENT: string;
 }
 
-export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
+function parseEnv(source?: NodeJS.ProcessEnv): AppEnv {
   if (!source) {
     loadDotenvFiles();
   }
@@ -173,4 +195,20 @@ export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
     SENTRY_DSN: parsed.SENTRY_DSN,
     SENTRY_ENVIRONMENT: parsed.SENTRY_ENVIRONMENT ?? parsed.NODE_ENV,
   };
+}
+
+let cachedEnv: AppEnv | null = null;
+
+/**
+ * Loads and validates environment variables. When called without an explicit source
+ * the parsed result is memoized so hot paths (guards) do not re-run Zod per request.
+ */
+export function loadEnv(source?: NodeJS.ProcessEnv): AppEnv {
+  if (source) {
+    return parseEnv(source);
+  }
+  if (!cachedEnv) {
+    cachedEnv = parseEnv();
+  }
+  return cachedEnv;
 }

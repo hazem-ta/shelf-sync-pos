@@ -191,6 +191,8 @@ function ProductFormModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const localObjectUrlRef = useRef<string | null>(null);
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
 
   function clearLocalObjectUrl() {
     if (localObjectUrlRef.current) {
@@ -239,7 +241,7 @@ function ProductFormModal({
       setCompany('');
       setSku('');
       setBarcode('');
-      setMinorUnitLabel(units[0]?.name ?? 'قطعة');
+      setMinorUnitLabel(unitsRef.current[0]?.name ?? 'قطعة');
       setMinorSellPriceText('');
       setDualUnitEnabled(false);
       setMajorUnitLabel('');
@@ -252,7 +254,7 @@ function ProductFormModal({
       setImageObjectKey(null);
       setImagePreviewUrl(null);
     }
-  }, [open, editingProduct, units]);
+  }, [open, editingProduct]);
 
   useEffect(() => {
     return () => {
@@ -276,7 +278,11 @@ function ProductFormModal({
       return createProduct(token, payload as CreateProductInput);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['catalog-products'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['catalog', 'products'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['reports-overview'] }),
+      ]);
       onSaved(isEditing ? 'تم تحديث بيانات الصنف بنجاح.' : 'تمت إضافة الصنف الجديد بنجاح.');
       onClose();
     },
@@ -904,7 +910,7 @@ function CategoriesUnitsModal({
     onSuccess: async () => {
       setNewCategoryName('');
       setModalError(null);
-      await queryClient.invalidateQueries({ queryKey: ['catalog-categories'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog', 'categories'] });
     },
     onError: (err) => {
       setModalError(err instanceof Error ? err.message : 'تعذر إضافة الفئة');
@@ -925,8 +931,8 @@ function CategoriesUnitsModal({
       setEditingCatName('');
       setModalError(null);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['catalog-categories'] }),
-        queryClient.invalidateQueries({ queryKey: ['catalog-products'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog', 'categories'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog', 'products'] }),
       ]);
     },
     onError: (err) => {
@@ -943,7 +949,7 @@ function CategoriesUnitsModal({
     onSuccess: async () => {
       setNewUnitName('');
       setModalError(null);
-      await queryClient.invalidateQueries({ queryKey: ['catalog-units'] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog', 'units'] });
     },
     onError: (err) => {
       setModalError(err instanceof Error ? err.message : 'تعذر إضافة الوحدة');
@@ -1250,8 +1256,10 @@ function OpeningStockModal({
     },
     onSuccess: async (result) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['catalog-products'] }),
+        queryClient.invalidateQueries({ queryKey: ['catalog', 'products'] }),
         queryClient.invalidateQueries({ queryKey: ['tenant-context'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['reports-overview'] }),
       ]);
       onSubmitted(result.updatedCount);
       onClose();
@@ -1569,10 +1577,10 @@ export function ProductsPage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const queryEnabled = Boolean(isSignedIn && orgId);
+  const queryEnabled = Boolean(isSignedIn && orgId && tenantContext && can('catalog:read'));
 
   const productsQuery = useQuery({
-    queryKey: ['catalog-products', orgId, search, categoryId, lowStockOnly, includeInactive],
+    queryKey: ['catalog', 'products', orgId, search, categoryId, lowStockOnly, includeInactive],
     queryFn: async () => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
@@ -1587,7 +1595,7 @@ export function ProductsPage() {
   });
 
   const categoriesQuery = useQuery({
-    queryKey: ['catalog-categories', orgId],
+    queryKey: ['catalog', 'categories', orgId],
     queryFn: async () => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
@@ -1597,7 +1605,7 @@ export function ProductsPage() {
   });
 
   const unitsQuery = useQuery({
-    queryKey: ['catalog-units', orgId],
+    queryKey: ['catalog', 'units', orgId],
     queryFn: async () => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');

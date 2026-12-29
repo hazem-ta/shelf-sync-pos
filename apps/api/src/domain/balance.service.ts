@@ -128,47 +128,96 @@ export class BalanceService {
       wallet: string;
       card: string;
     }>(sql`
+      WITH
+        s AS (
+          SELECT
+            COALESCE(SUM(paid_cash), 0) AS cash,
+            COALESCE(SUM(paid_wallet), 0) AS wallet,
+            COALESCE(SUM(paid_card), 0) AS card
+          FROM sales
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        cp AS (
+          SELECT
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'card'), 0) AS card
+          FROM customer_payments
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        ot AS (
+          SELECT
+            COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE -amount END) FILTER (WHERE safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE -amount END) FILTER (WHERE safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount ELSE -amount END) FILTER (WHERE safe_type = 'card'), 0) AS card
+          FROM owner_transactions
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        pr AS (
+          SELECT
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'card'), 0) AS card
+          FROM purchase_returns
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL AND cash_refund > 0
+        ),
+        st AS (
+          SELECT
+            COALESCE(SUM(amount) FILTER (WHERE to_safe_type = 'cash'), 0)
+              - COALESCE(SUM(amount) FILTER (WHERE from_safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(amount) FILTER (WHERE to_safe_type = 'wallet'), 0)
+              - COALESCE(SUM(amount) FILTER (WHERE from_safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(amount) FILTER (WHERE to_safe_type = 'card'), 0)
+              - COALESCE(SUM(amount) FILTER (WHERE from_safe_type = 'card'), 0) AS card
+          FROM safe_transfers
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        p AS (
+          SELECT
+            COALESCE(SUM(paid_cash), 0) AS cash,
+            COALESCE(SUM(paid_wallet), 0) AS wallet,
+            COALESCE(SUM(paid_card), 0) AS card
+          FROM purchases
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        sp AS (
+          SELECT
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'card'), 0) AS card
+          FROM supplier_payments
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        e AS (
+          SELECT
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(amount) FILTER (WHERE safe_type = 'card'), 0) AS card
+          FROM expenses
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL
+        ),
+        sr AS (
+          SELECT
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'cash'), 0) AS cash,
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'wallet'), 0) AS wallet,
+            COALESCE(SUM(cash_refund) FILTER (WHERE refund_safe_type = 'card'), 0) AS card
+          FROM sale_returns
+          WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL AND cash_refund > 0
+        )
       SELECT
-        (
-          ts.opening_cash_balance
-          + COALESCE((SELECT SUM(s.paid_cash) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL), 0)
-          + COALESCE((SELECT SUM(cp.amount) FROM customer_payments cp WHERE cp.tenant_id = ${tenantId} AND cp.cancelled_at IS NULL AND cp.safe_type = 'cash'), 0)
-          + COALESCE((SELECT SUM(CASE WHEN ot.type = 'deposit' THEN ot.amount ELSE -ot.amount END) FROM owner_transactions ot WHERE ot.tenant_id = ${tenantId} AND ot.cancelled_at IS NULL AND ot.safe_type = 'cash'), 0)
-          + COALESCE((SELECT SUM(pr.cash_refund) FROM purchase_returns pr WHERE pr.tenant_id = ${tenantId} AND pr.cancelled_at IS NULL AND pr.cash_refund > 0 AND pr.refund_safe_type = 'cash'), 0)
-          + COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.to_safe_type = 'cash'), 0)
-          - COALESCE((SELECT SUM(p.paid_cash) FROM purchases p WHERE p.tenant_id = ${tenantId} AND p.cancelled_at IS NULL), 0)
-          - COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.tenant_id = ${tenantId} AND sp.cancelled_at IS NULL AND sp.safe_type = 'cash'), 0)
-          - COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.tenant_id = ${tenantId} AND e.cancelled_at IS NULL AND e.safe_type = 'cash'), 0)
-          - COALESCE((SELECT SUM(sr.cash_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.cash_refund > 0 AND sr.refund_safe_type = 'cash'), 0)
-          - COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.from_safe_type = 'cash'), 0)
-        )::bigint::text AS cash,
-        (
-          ts.opening_wallet_balance
-          + COALESCE((SELECT SUM(s.paid_wallet) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL), 0)
-          + COALESCE((SELECT SUM(cp.amount) FROM customer_payments cp WHERE cp.tenant_id = ${tenantId} AND cp.cancelled_at IS NULL AND cp.safe_type = 'wallet'), 0)
-          + COALESCE((SELECT SUM(CASE WHEN ot.type = 'deposit' THEN ot.amount ELSE -ot.amount END) FROM owner_transactions ot WHERE ot.tenant_id = ${tenantId} AND ot.cancelled_at IS NULL AND ot.safe_type = 'wallet'), 0)
-          + COALESCE((SELECT SUM(pr.cash_refund) FROM purchase_returns pr WHERE pr.tenant_id = ${tenantId} AND pr.cancelled_at IS NULL AND pr.cash_refund > 0 AND pr.refund_safe_type = 'wallet'), 0)
-          + COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.to_safe_type = 'wallet'), 0)
-          - COALESCE((SELECT SUM(p.paid_wallet) FROM purchases p WHERE p.tenant_id = ${tenantId} AND p.cancelled_at IS NULL), 0)
-          - COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.tenant_id = ${tenantId} AND sp.cancelled_at IS NULL AND sp.safe_type = 'wallet'), 0)
-          - COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.tenant_id = ${tenantId} AND e.cancelled_at IS NULL AND e.safe_type = 'wallet'), 0)
-          - COALESCE((SELECT SUM(sr.cash_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.cash_refund > 0 AND sr.refund_safe_type = 'wallet'), 0)
-          - COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.from_safe_type = 'wallet'), 0)
-        )::bigint::text AS wallet,
-        (
-          ts.opening_card_balance
-          + COALESCE((SELECT SUM(s.paid_card) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL), 0)
-          + COALESCE((SELECT SUM(cp.amount) FROM customer_payments cp WHERE cp.tenant_id = ${tenantId} AND cp.cancelled_at IS NULL AND cp.safe_type = 'card'), 0)
-          + COALESCE((SELECT SUM(CASE WHEN ot.type = 'deposit' THEN ot.amount ELSE -ot.amount END) FROM owner_transactions ot WHERE ot.tenant_id = ${tenantId} AND ot.cancelled_at IS NULL AND ot.safe_type = 'card'), 0)
-          + COALESCE((SELECT SUM(pr.cash_refund) FROM purchase_returns pr WHERE pr.tenant_id = ${tenantId} AND pr.cancelled_at IS NULL AND pr.cash_refund > 0 AND pr.refund_safe_type = 'card'), 0)
-          + COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.to_safe_type = 'card'), 0)
-          - COALESCE((SELECT SUM(p.paid_card) FROM purchases p WHERE p.tenant_id = ${tenantId} AND p.cancelled_at IS NULL), 0)
-          - COALESCE((SELECT SUM(sp.amount) FROM supplier_payments sp WHERE sp.tenant_id = ${tenantId} AND sp.cancelled_at IS NULL AND sp.safe_type = 'card'), 0)
-          - COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.tenant_id = ${tenantId} AND e.cancelled_at IS NULL AND e.safe_type = 'card'), 0)
-          - COALESCE((SELECT SUM(sr.cash_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.cash_refund > 0 AND sr.refund_safe_type = 'card'), 0)
-          - COALESCE((SELECT SUM(st.amount) FROM safe_transfers st WHERE st.tenant_id = ${tenantId} AND st.cancelled_at IS NULL AND st.from_safe_type = 'card'), 0)
-        )::bigint::text AS card
+        (ts.opening_cash_balance + s.cash + cp.cash + ot.cash + pr.cash + st.cash - p.cash - sp.cash - e.cash - sr.cash)::bigint::text AS cash,
+        (ts.opening_wallet_balance + s.wallet + cp.wallet + ot.wallet + pr.wallet + st.wallet - p.wallet - sp.wallet - e.wallet - sr.wallet)::bigint::text AS wallet,
+        (ts.opening_card_balance + s.card + cp.card + ot.card + pr.card + st.card - p.card - sp.card - e.card - sr.card)::bigint::text AS card
       FROM tenant_settings ts
+      CROSS JOIN s
+      CROSS JOIN cp
+      CROSS JOIN ot
+      CROSS JOIN pr
+      CROSS JOIN st
+      CROSS JOIN p
+      CROSS JOIN sp
+      CROSS JOIN e
+      CROSS JOIN sr
       WHERE ts.tenant_id = ${tenantId}
       LIMIT 1
     `);
@@ -390,11 +439,11 @@ export class BalanceService {
     return map;
   }
 
-  async computeReconciliationSummary(
+  async computeProfitSummary(
     tx: TenantTransaction,
     tenantId: string,
     filters: ReconciliationDateFilters = {},
-  ): Promise<ReconciliationSummaryResponse> {
+  ): Promise<ReconciliationSummaryResponse['profit']> {
     const fromDate = filters.fromDate?.trim() || undefined;
     const toDate = filters.toDate?.trim() || undefined;
 
@@ -409,17 +458,6 @@ export class BalanceService {
         'تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية',
       );
     }
-
-    const safeBalances = await this.computeSafeBalances(tx, tenantId);
-    const customerBalancesMap = await this.computeCustomerBalancesMap(
-      tx,
-      tenantId,
-    );
-    const supplierBalancesMap = await this.computeSupplierBalancesMap(
-      tx,
-      tenantId,
-    );
-    const derivedStockMap = await this.computeDerivedStockMap(tx, tenantId);
 
     const salesDateFilter = sql`
       ${fromDate ? sql`AND s.date >= ${fromDate}` : sql``}
@@ -443,25 +481,97 @@ export class BalanceService {
       returns_cogs: string;
       operating_expenses: string;
     }>(sql`
-      SELECT
-        COALESCE((SELECT SUM(s.subtotal - s.discount_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL ${salesDateFilter}), 0)::bigint::text AS sales_net_revenue,
-        COALESCE((SELECT SUM(s.tax_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL ${salesDateFilter}), 0)::bigint::text AS sales_tax,
-        COALESCE((SELECT SUM(sr.net_subtotal) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL ${saleReturnsDateFilter}), 0)::bigint::text AS returns_net_subtotal,
-        COALESCE((SELECT SUM(sr.tax_share) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL ${saleReturnsDateFilter}), 0)::bigint::text AS returns_tax,
-        COALESCE((
-          SELECT SUM(si.base_qty::bigint * si.unit_cost_snapshot)
+      WITH
+        s_agg AS (
+          SELECT
+            COALESCE(SUM(s.subtotal - s.discount_amount), 0) AS net_rev,
+            COALESCE(SUM(s.tax_amount), 0) AS tax
+          FROM sales s
+          WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL ${salesDateFilter}
+        ),
+        sr_agg AS (
+          SELECT
+            COALESCE(SUM(sr.net_subtotal), 0) AS net_sub,
+            COALESCE(SUM(sr.tax_share), 0) AS tax
+          FROM sale_returns sr
+          WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL ${saleReturnsDateFilter}
+        ),
+        s_cogs AS (
+          SELECT COALESCE(SUM(si.base_qty::bigint * si.unit_cost_snapshot), 0) AS cogs
           FROM sale_items si
           INNER JOIN sales s ON s.id = si.sale_id
           WHERE si.tenant_id = ${tenantId} AND s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL ${salesDateFilter}
-        ), 0)::bigint::text AS sales_cogs,
-        COALESCE((
-          SELECT SUM(sri.base_qty::bigint * sri.unit_cost_snapshot)
+        ),
+        sr_cogs AS (
+          SELECT COALESCE(SUM(sri.base_qty::bigint * sri.unit_cost_snapshot), 0) AS cogs
           FROM sale_return_items sri
           INNER JOIN sale_returns sr ON sr.id = sri.sale_return_id
           WHERE sri.tenant_id = ${tenantId} AND sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL ${saleReturnsDateFilter}
-        ), 0)::bigint::text AS returns_cogs,
-        COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.tenant_id = ${tenantId} AND e.cancelled_at IS NULL ${expensesDateFilter}), 0)::bigint::text AS operating_expenses
+        ),
+        e_agg AS (
+          SELECT COALESCE(SUM(e.amount), 0) AS total
+          FROM expenses e
+          WHERE e.tenant_id = ${tenantId} AND e.cancelled_at IS NULL ${expensesDateFilter}
+        )
+      SELECT
+        s_agg.net_rev::bigint::text AS sales_net_revenue,
+        s_agg.tax::bigint::text AS sales_tax,
+        sr_agg.net_sub::bigint::text AS returns_net_subtotal,
+        sr_agg.tax::bigint::text AS returns_tax,
+        s_cogs.cogs::bigint::text AS sales_cogs,
+        sr_cogs.cogs::bigint::text AS returns_cogs,
+        e_agg.total::bigint::text AS operating_expenses
+      FROM s_agg
+      CROSS JOIN sr_agg
+      CROSS JOIN s_cogs
+      CROSS JOIN sr_cogs
+      CROSS JOIN e_agg
     `);
+
+    const row = profitResult.rows[0];
+    const netSalesRevenue =
+      parsePgBigInt(row?.sales_net_revenue) -
+      parsePgBigInt(row?.returns_net_subtotal);
+    const taxCollected =
+      parsePgBigInt(row?.sales_tax) - parsePgBigInt(row?.returns_tax);
+    const cogs =
+      parsePgBigInt(row?.sales_cogs) - parsePgBigInt(row?.returns_cogs);
+    const grossProfit = netSalesRevenue - cogs;
+    const operatingExpenses = parsePgBigInt(row?.operating_expenses);
+    const netProfit = grossProfit - operatingExpenses;
+
+    return {
+      netSalesRevenue,
+      taxCollected,
+      cogs,
+      grossProfit,
+      operatingExpenses,
+      netProfit,
+    };
+  }
+
+  async computeReconciliationSummary(
+    tx: TenantTransaction,
+    tenantId: string,
+    filters: ReconciliationDateFilters = {},
+  ): Promise<ReconciliationSummaryResponse> {
+    const fromDate = filters.fromDate?.trim() || undefined;
+    const toDate = filters.toDate?.trim() || undefined;
+
+    const profit = await this.computeProfitSummary(tx, tenantId, {
+      fromDate,
+      toDate,
+    });
+    const safeBalances = await this.computeSafeBalances(tx, tenantId);
+    const customerBalancesMap = await this.computeCustomerBalancesMap(
+      tx,
+      tenantId,
+    );
+    const supplierBalancesMap = await this.computeSupplierBalancesMap(
+      tx,
+      tenantId,
+    );
+    const derivedStockMap = await this.computeDerivedStockMap(tx, tenantId);
 
     let totalCustomerReceivables = 0;
     for (const bal of customerBalancesMap.values()) {
@@ -485,18 +595,6 @@ export class BalanceService {
       }
     }
 
-    const row = profitResult.rows[0];
-    const netSalesRevenue =
-      parsePgBigInt(row?.sales_net_revenue) -
-      parsePgBigInt(row?.returns_net_subtotal);
-    const taxCollected =
-      parsePgBigInt(row?.sales_tax) - parsePgBigInt(row?.returns_tax);
-    const cogs =
-      parsePgBigInt(row?.sales_cogs) - parsePgBigInt(row?.returns_cogs);
-    const grossProfit = netSalesRevenue - cogs;
-    const operatingExpenses = parsePgBigInt(row?.operating_expenses);
-    const netProfit = grossProfit - operatingExpenses;
-
     return {
       safeBalances,
       totalCustomerReceivables,
@@ -506,14 +604,7 @@ export class BalanceService {
         fromDate: fromDate ?? null,
         toDate: toDate ?? null,
       },
-      profit: {
-        netSalesRevenue,
-        taxCollected,
-        cogs,
-        grossProfit,
-        operatingExpenses,
-        netProfit,
-      },
+      profit,
     };
   }
 }

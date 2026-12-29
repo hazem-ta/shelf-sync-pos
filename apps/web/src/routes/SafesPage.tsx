@@ -28,7 +28,7 @@ import {
   Smartphone,
   Wallet,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -132,6 +132,9 @@ export function SafesPage() {
   const [ownerDate, setOwnerDate] = useState('');
   const [ownerNotes, setOwnerNotes] = useState('');
   const [ownerFormError, setOwnerFormError] = useState<string | null>(null);
+  const expenseIdemKeyRef = useRef<string>(createIdempotencyKey());
+  const transferIdemKeyRef = useRef<string>(createIdempotencyKey());
+  const ownerIdemKeyRef = useRef<string>(createIdempotencyKey());
 
   // Cancel Modal state
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
@@ -166,7 +169,12 @@ export function SafesPage() {
   );
 
   async function invalidateSafes() {
-    await queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['active-shift', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['reports-overview', orgId] }),
+    ]);
   }
 
   const updateOpeningMutation = useMutation({
@@ -221,6 +229,7 @@ export function SafesPage() {
       );
     },
     onSuccess: async () => {
+      expenseIdemKeyRef.current = createIdempotencyKey();
       await invalidateSafes();
       setExpenseModalOpen(false);
       setExpenseFormError(null);
@@ -256,6 +265,7 @@ export function SafesPage() {
       );
     },
     onSuccess: async () => {
+      transferIdemKeyRef.current = createIdempotencyKey();
       await invalidateSafes();
       setTransferModalOpen(false);
       setTransferFormError(null);
@@ -291,6 +301,7 @@ export function SafesPage() {
       );
     },
     onSuccess: async () => {
+      ownerIdemKeyRef.current = createIdempotencyKey();
       await invalidateSafes();
       setOwnerModalOpen(false);
       setOwnerFormError(null);
@@ -340,6 +351,7 @@ export function SafesPage() {
   }
 
   function openExpenseModal() {
+    expenseIdemKeyRef.current = createIdempotencyKey();
     setExpenseSafeType('cash');
     setExpenseCategory(DEFAULT_EXPENSE_CATEGORIES[0]);
     setExpenseAmountText('');
@@ -350,6 +362,7 @@ export function SafesPage() {
   }
 
   function openTransferModal() {
+    transferIdemKeyRef.current = createIdempotencyKey();
     setFromSafeType('cash');
     setToSafeType('wallet');
     setTransferAmountText('');
@@ -360,6 +373,7 @@ export function SafesPage() {
   }
 
   function openOwnerModal() {
+    ownerIdemKeyRef.current = createIdempotencyKey();
     setOwnerType('deposit');
     setOwnerSafeType('cash');
     setOwnerAmountText('');
@@ -425,7 +439,7 @@ export function SafesPage() {
       amount: parsedAmount,
       date: expenseDate,
       notes: expenseNotes.trim(),
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: expenseIdemKeyRef.current,
     });
   }
 
@@ -460,7 +474,7 @@ export function SafesPage() {
       amount: parsedAmount,
       date: transferDate,
       notes: transferNotes.trim(),
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: transferIdemKeyRef.current,
     });
   }
 
@@ -491,7 +505,7 @@ export function SafesPage() {
       amount: parsedAmount,
       date: ownerDate,
       notes: ownerNotes.trim(),
-      idempotencyKey: createIdempotencyKey(),
+      idempotencyKey: ownerIdemKeyRef.current,
     });
   }
 

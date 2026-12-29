@@ -1,10 +1,10 @@
 import { ClerkProvider } from '@clerk/clerk-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { StrictMode } from 'react';
+import { Component, type ErrorInfo, type ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from '@/lib/clerk';
-import { initWebSentry, isSentryConfigured, Sentry } from '@/lib/sentry';
+import { captureWebException, initWebSentry } from '@/lib/sentry';
 import { router } from '@/router';
 import '@/styles/globals.css';
 
@@ -48,6 +48,28 @@ function ErrorFallback() {
   );
 }
 
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, _info: ErrorInfo): void {
+    captureWebException(error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <ErrorFallback />;
+    }
+    return this.props.children;
+  }
+}
+
 const appContent = (
   <QueryClientProvider client={queryClient}>
     <RouterProvider router={router} />
@@ -64,12 +86,6 @@ const wrappedContent = isClerkConfigured ? (
 
 createRoot(rootElement).render(
   <StrictMode>
-    {isSentryConfigured ? (
-      <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
-        {wrappedContent}
-      </Sentry.ErrorBoundary>
-    ) : (
-      wrappedContent
-    )}
+    <AppErrorBoundary>{wrappedContent}</AppErrorBoundary>
   </StrictMode>,
 );

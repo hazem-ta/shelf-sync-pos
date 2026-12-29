@@ -14,11 +14,7 @@ services:
         value: "false"
       - key: WEB_ORIGIN
         sync: false
-      - key: DATABASE_URL
-        sync: false
       - key: DATABASE_URL_APP_USER
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: CLERK_SECRET_KEY
         sync: false

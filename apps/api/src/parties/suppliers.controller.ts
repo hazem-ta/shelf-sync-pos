@@ -37,7 +37,7 @@ export class SuppliersController {
   ) {}
 
   @Get()
-  @RequirePermissions('parties:read')
+  @RequirePermissions('parties:manage')
   async list(
     @Req() req: AuthenticatedRequest,
     @Query('search') search?: string,
@@ -71,7 +71,7 @@ export class SuppliersController {
   }
 
   @Get(':id/statement')
-  @RequirePermissions('parties:read')
+  @RequirePermissions('parties:manage')
   async getStatement(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,

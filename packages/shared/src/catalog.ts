@@ -143,11 +143,7 @@ export const updateProductSchema = productFieldsSchema
     isActive: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
-    const unitFieldsProvided =
-      data.majorUnitLabel !== undefined ||
-      data.majorFactor !== undefined ||
-      data.majorSellPrice !== undefined;
-    if (unitFieldsProvided) {
+    if (data.majorUnitLabel !== undefined) {
       validateDualUnit(data, ctx);
     }
   });
@@ -159,6 +155,7 @@ export const openingStockItemSchema = z.object({
     .number()
     .int('الكمية الافتتاحية يجب أن تكون عدداً صحيحاً')
     .min(0, 'الكمية لا يمكن أن تكون سالبة')
+    .max(1_000_000_000, 'الكمية تتجاوز الحد المسموح')
     .refine(Number.isSafeInteger, 'الكمية تتجاوز الحد الآمن'),
   unitCost: safeNonNegativeInt,
 });

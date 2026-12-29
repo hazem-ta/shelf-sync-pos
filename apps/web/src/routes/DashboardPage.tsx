@@ -33,7 +33,6 @@ export function DashboardPage() {
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: fetchHealth,
-    refetchInterval: 30000,
     retry: 1,
   });
 
@@ -44,7 +43,7 @@ export function DashboardPage() {
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
       return fetchDashboardSummary(token);
     },
-    enabled: sessionReady && (!tenantContext || can('pos:sell')),
+    enabled: sessionReady && Boolean(tenantContext) && can('pos:sell'),
     refetchInterval: 60_000,
   });
 
@@ -99,6 +98,13 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {sessionReady && dashboardQuery.isError ? (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          تعذر تحميل ملخص لوحة التحكم:{' '}
+          {dashboardQuery.error instanceof Error ? dashboardQuery.error.message : 'خطأ غير معروف'}
+        </div>
+      ) : null}
 
       {sessionReady && dash ? (
         <>

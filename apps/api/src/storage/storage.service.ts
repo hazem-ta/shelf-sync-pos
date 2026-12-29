@@ -25,6 +25,10 @@ export const STORAGE_ADAPTER = Symbol('STORAGE_ADAPTER');
 export type StorageAssetPurpose = 'logos' | 'products';
 
 const MAX_ASSET_BYTES = 2 * 1024 * 1024; // 2 MB
+const PRESIGNED_URL_TTL_MS = 45 * 60 * 1000; // 45 minutes (signed for 60m)
+const PRESIGNED_URL_CACHE_MAX = 2000;
+const TENANT_OBJECT_KEY_PATTERN =
+  /^tenants\/([^/]+)\/(logos|products)\/([a-zA-Z0-9._-]+)$/;
 
 type DetectedImageType = {
   ext: 'png' | 'jpg' | 'webp';
@@ -41,7 +45,11 @@ function detectImageType(buffer: Buffer): DetectedImageType | null {
     buffer[0] === 0x89 &&
     buffer[1] === 0x50 &&
     buffer[2] === 0x4e &&
-    buffer[3] === 0x47
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
   ) {
     return { ext: 'png', contentType: 'image/png' };
   }
@@ -65,6 +73,10 @@ function detectImageType(buffer: Buffer): DetectedImageType | null {
 @Injectable()
 export class StorageService {
   private filesPromise: Promise<Files> | null = null;
+  private readonly presignedUrlCache = new Map<
+    string,
+    { url: string; expiresAt: number }
+  >();
   private readonly bucket: string;
   private readonly configured: boolean;
 
@@ -122,7 +134,10 @@ export class StorageService {
         });
 
         return new filesMod.Files({ adapter });
-      })();
+      })().catch((err) => {
+        this.filesPromise = null;
+        throw err;
+      });
     }
 
     return this.filesPromise;
@@ -133,13 +148,12 @@ export class StorageService {
     objectKey: string,
     purpose?: StorageAssetPurpose,
   ): void {
-    const expectedPrefix = purpose
-      ? `tenants/${tenantId}/${purpose}/`
-      : `tenants/${tenantId}/`;
+    const match = objectKey ? TENANT_OBJECT_KEY_PATTERN.exec(objectKey) : null;
     if (
-      !objectKey ||
-      objectKey.includes('..') ||
-      !objectKey.startsWith(expectedPrefix)
+      !match ||
+      match[1] !== tenantId ||
+      (purpose && match[2] !== purpose) ||
+      match[3]?.includes('..')
     ) {
       throw new ForbiddenException('لا يمكن الوصول إلى ملف خارج نطاق المتجر');
     }
@@ -198,11 +212,29 @@ export class StorageService {
 
     this.assertKeyBelongsToTenant(tenantId, objectKey);
 
+    const cacheKey = `${tenantId}:${objectKey}`;
+    const now = Date.now();
+    const cached = this.presignedUrlCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.url;
+    }
+
     const client = await this.getFilesClient();
     if (!client) {
       return null;
     }
 
-    return client.url(objectKey, { expiresIn: 3600 });
+    const url = await client.url(objectKey, { expiresIn: 3600 });
+    if (this.presignedUrlCache.size >= PRESIGNED_URL_CACHE_MAX) {
+      const oldestKey = this.presignedUrlCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.presignedUrlCache.delete(oldestKey);
+      }
+    }
+    this.presignedUrlCache.set(cacheKey, {
+      url,
+      expiresAt: now + PRESIGNED_URL_TTL_MS,
+    });
+    return url;
   }
 }

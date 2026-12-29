@@ -40,18 +40,48 @@ function deriveSlugFromClerkOrgId(clerkOrgId: string): string {
   return cleaned.length > 0 ? cleaned : `shop-${randomUUID().slice(0, 8)}`;
 }
 
+const TENANT_CACHE_TTL_MS = 30_000;
+const TENANT_CACHE_MAX = 1000;
+
 @Injectable()
 export class TenantsService {
+  private readonly tenantByOrgCache = new Map<
+    string,
+    { tenant: Tenant; expiresAt: number }
+  >();
+
   constructor(
     @Inject(DatabaseService) private readonly databaseService: DatabaseService,
     @Inject(BalanceService) private readonly balanceService: BalanceService,
     @Inject(StorageService) private readonly storageService: StorageService,
   ) {}
 
+  private cacheTenant(tenant: Tenant): void {
+    if (this.tenantByOrgCache.size >= TENANT_CACHE_MAX) {
+      const oldest = this.tenantByOrgCache.keys().next().value;
+      if (oldest !== undefined) {
+        this.tenantByOrgCache.delete(oldest);
+      }
+    }
+    this.tenantByOrgCache.set(tenant.clerkOrgId, {
+      tenant,
+      expiresAt: Date.now() + TENANT_CACHE_TTL_MS,
+    });
+  }
+
+  private invalidateTenantCache(clerkOrgId: string): void {
+    this.tenantByOrgCache.delete(clerkOrgId);
+  }
+
   async resolveOrProvisionByClerkOrg(
     clerkOrgId: string,
     fallbackName?: string,
   ): Promise<Tenant> {
+    const cached = this.tenantByOrgCache.get(clerkOrgId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.tenant;
+    }
+
     const db = this.databaseService.getDb();
 
     const [existing] = await db
@@ -61,6 +91,7 @@ export class TenantsService {
       .limit(1);
 
     if (existing) {
+      this.cacheTenant(existing);
       return existing;
     }
 
@@ -105,6 +136,7 @@ export class TenantsService {
         .onConflictDoNothing({ target: tenantSettings.tenantId });
     });
 
+    this.cacheTenant(tenant);
     return tenant;
   }
 
@@ -255,6 +287,7 @@ export class TenantsService {
           });
       }
 
+      this.invalidateTenantCache(updatedTenant.clerkOrgId);
       return this.formatTenantContext(updatedTenant, updatedSettings, auth);
     });
   }
@@ -363,6 +396,7 @@ export class TenantsService {
         throw new NotFoundException('Tenant settings not found');
       }
 
+      this.invalidateTenantCache(tenant.clerkOrgId);
       return this.formatTenantContext(tenant, updatedSettings, auth);
     });
   }

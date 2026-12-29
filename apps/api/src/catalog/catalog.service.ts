@@ -669,6 +669,16 @@ export class CatalogService {
         throw new NotFoundException('الصنف غير موجود');
       }
 
+      if (
+        input.minorUnitLabel !== undefined &&
+        normalizeName(input.minorUnitLabel) !== existing.normalizedMinorUnit &&
+        existing.stockQty > 0
+      ) {
+        throw new BadRequestException(
+          'لا يمكن تغيير الوحدة الصغرى لصنف يوجد به رصيد مخزون حالي',
+        );
+      }
+
       const mergedMinorUnitLabel =
         input.minorUnitLabel !== undefined
           ? input.minorUnitLabel
@@ -842,9 +852,12 @@ export class CatalogService {
             );
           }
 
-          const productIds = input.items.map((item) => item.productId);
+          const sortedItems = [...input.items].sort((a, b) =>
+            a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
+          );
+          const productIds = sortedItems.map((item) => item.productId);
           const existingProducts = await tx
-            .select({ id: products.id })
+            .select({ id: products.id, isActive: products.isActive })
             .from(products)
             .where(
               and(
@@ -859,15 +872,21 @@ export class CatalogService {
             );
           }
 
+          if (existingProducts.some((p) => !p.isActive)) {
+            throw new BadRequestException(
+              'لا يمكن اعتماد رصيد افتتاحي لصنف معطّل',
+            );
+          }
+
           const now = new Date();
-          for (const item of input.items) {
+          for (const item of sortedItems) {
             const setValues: Record<string, unknown> = {
               openingStockQty: item.baseQty,
               openingUnitCost: item.unitCost,
               stockQty: sql`${products.stockQty} + ${item.baseQty}`,
               updatedAt: now,
             };
-            if (item.baseQty > 0 || item.unitCost > 0) {
+            if (item.unitCost > 0) {
               setValues.unitCost = item.unitCost;
             }
 

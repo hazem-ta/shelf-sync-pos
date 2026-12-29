@@ -30,7 +30,7 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -108,6 +108,8 @@ export function PurchasesPage() {
   const [paidCardText, setPaidCardText] = useState('0');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const purchaseIdemKeyRef = useRef<string>(createIdempotencyKey());
+  const returnIdemKeyRef = useRef<string>(createIdempotencyKey());
 
   // Detail Modal
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -161,7 +163,7 @@ export function PurchasesPage() {
         includeCancelled,
       });
     },
-    enabled: sessionReady && (!tenantContext || canManagePurchases),
+    enabled: sessionReady && Boolean(tenantContext) && canManagePurchases,
   });
 
   const returnsQuery = useQuery({
@@ -175,7 +177,7 @@ export function PurchasesPage() {
         includeCancelled,
       });
     },
-    enabled: sessionReady && canManageReturns && tab === 'returns',
+    enabled: sessionReady && Boolean(tenantContext) && canManageReturns && tab === 'returns',
   });
 
   const productsQuery = useQuery({
@@ -223,6 +225,8 @@ export function PurchasesPage() {
       queryClient.invalidateQueries({ queryKey: ['parties', 'supplier', orgId] }),
       queryClient.invalidateQueries({ queryKey: ['party-statement', 'supplier', orgId] }),
       queryClient.invalidateQueries({ queryKey: ['safes-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary', orgId] }),
+      queryClient.invalidateQueries({ queryKey: ['reports-overview', orgId] }),
     ]);
   }
 
@@ -246,9 +250,10 @@ export function PurchasesPage() {
     mutationFn: async (payload: Parameters<typeof createPurchase>[1]) => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
-      return createPurchase(token, payload, createIdempotencyKey());
+      return createPurchase(token, payload, purchaseIdemKeyRef.current);
     },
     onSuccess: async (created) => {
+      purchaseIdemKeyRef.current = createIdempotencyKey();
       await invalidateAll();
       setNewOpen(false);
       setFormError(null);
@@ -261,9 +266,10 @@ export function PurchasesPage() {
     mutationFn: async (payload: Parameters<typeof createPurchaseReturn>[1]) => {
       const token = await getToken();
       if (!token) throw new Error('تعذر الحصول على رمز المصادقة');
-      return createPurchaseReturn(token, payload, createIdempotencyKey());
+      return createPurchaseReturn(token, payload, returnIdemKeyRef.current);
     },
     onSuccess: async () => {
+      returnIdemKeyRef.current = createIdempotencyKey();
       await invalidateAll();
       setReturningPurchase(null);
       setAccReturnOpen(false);
@@ -491,6 +497,7 @@ export function PurchasesPage() {
               <Button
                 variant="outline"
                 onClick={() => {
+                  returnIdemKeyRef.current = createIdempotencyKey();
                   setAccSupplierId('');
                   setAccLines([{ productId: '', unitType: 'minor', qtyText: '1', unitCostText: '' }]);
                   setAccDate(todayInputInTz(timezone));
@@ -506,6 +513,7 @@ export function PurchasesPage() {
             ) : null}
             <Button
               onClick={() => {
+                purchaseIdemKeyRef.current = createIdempotencyKey();
                 setSupplierId('');
                 setSupplierInvoiceRef('');
                 setPurchaseDate(todayInputInTz(timezone));
@@ -580,6 +588,10 @@ export function PurchasesPage() {
         <Card className="no-print overflow-hidden">
           {purchasesQuery.isLoading ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">جاري تحميل المشتريات...</CardContent>
+          ) : purchasesQuery.isError ? (
+            <CardContent className="p-5">
+              <ErrorAlert message={purchasesQuery.error instanceof Error ? purchasesQuery.error.message : 'تعذر تحميل المشتريات'} />
+            </CardContent>
           ) : list.length === 0 ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">لا توجد فواتير مشتريات مطابقة.</CardContent>
           ) : (
@@ -624,6 +636,10 @@ export function PurchasesPage() {
         <Card className="no-print overflow-hidden">
           {returnsQuery.isLoading ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">جاري التحميل...</CardContent>
+          ) : returnsQuery.isError ? (
+            <CardContent className="p-5">
+              <ErrorAlert message={returnsQuery.error instanceof Error ? returnsQuery.error.message : 'تعذر تحميل المرتجعات'} />
+            </CardContent>
           ) : purchaseReturns.length === 0 ? (
             <CardContent className="py-12 text-center text-sm text-muted-foreground">لا توجد مرتجعات توريد.</CardContent>
           ) : (
@@ -782,6 +798,7 @@ export function PurchasesPage() {
         onClose={() => setSelectedId(null)}
         title={detailQuery.data ? `فاتورة مشتريات ${detailQuery.data.purchaseNo}` : 'تفاصيل الفاتورة'}
         maxWidth="2xl"
+        hideChromeOnPrint
         footer={
           detailQuery.data ? (
             <div className="no-print flex flex-wrap gap-2">
@@ -791,6 +808,7 @@ export function PurchasesPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
+                    returnIdemKeyRef.current = createIdempotencyKey();
                     const init: Record<string, string> = {};
                     for (const item of detailQuery.data!.items) init[item.id] = '0';
                     setReturningPurchase(detailQuery.data!);
@@ -817,6 +835,8 @@ export function PurchasesPage() {
       >
         {detailQuery.isLoading ? (
           <p className="py-6 text-center text-sm text-muted-foreground">جاري التحميل...</p>
+        ) : detailQuery.isError ? (
+          <ErrorAlert message={detailQuery.error instanceof Error ? detailQuery.error.message : 'تعذر تحميل تفاصيل الفاتورة'} />
         ) : detailQuery.data ? (
           <div className="space-y-4">
             <div className="grid gap-2 text-sm sm:grid-cols-3">
@@ -824,7 +844,7 @@ export function PurchasesPage() {
               <div>التاريخ: <strong dir="ltr">{displayDate(detailQuery.data.date)}</strong></div>
               <div>الحالة: {statusBadge(detailQuery.data)}</div>
             </div>
-            <div className="overflow-x-auto rounded-lg border border-border">
+            <div className="overflow-x-auto print:overflow-visible rounded-lg border border-border">
               <table className="w-full text-right text-sm">
                 <thead className="border-b border-border bg-muted/50 text-xs font-bold">
                   <tr>
@@ -847,6 +867,16 @@ export function PurchasesPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="grid gap-2 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-3">
+              <div>المجموع الفرعي: <strong dir="ltr">{formatMoney(detailQuery.data.subtotal, currencyLabel)}</strong></div>
+              <div>الخصم: <strong dir="ltr">{formatMoney(detailQuery.data.discountAmount, currencyLabel)}</strong></div>
+              <div>الإجمالي: <strong dir="ltr">{formatMoney(detailQuery.data.total, currencyLabel)}</strong></div>
+              <div>المدفوع: <strong dir="ltr">{formatMoney(detailQuery.data.paidTotal, currencyLabel)}</strong></div>
+              <div>المتبقي للمورد: <strong dir="ltr">{formatMoney(detailQuery.data.remainingAmount, currencyLabel)}</strong></div>
+              {detailQuery.data.supplierInvoiceRef ? (
+                <div>مرجع المورد: <strong dir="ltr">{detailQuery.data.supplierInvoiceRef}</strong></div>
+              ) : null}
             </div>
           </div>
         ) : null}

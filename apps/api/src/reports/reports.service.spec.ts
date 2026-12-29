@@ -22,24 +22,15 @@ describe('ReportsService unit checks', () => {
       tenantId: TENANT_ID,
       timezone: 'Africa/Cairo',
     } as never);
-    vi.spyOn(
-      balanceService,
-      'computeReconciliationSummary',
-    ).mockResolvedValue({
-      safeBalances: { cash: 10000, wallet: 0, card: 0, total: 10000 },
-      totalCustomerReceivables: 0,
-      totalSupplierPayables: 0,
-      inventoryMismatches: [],
-      period: { fromDate: '2026-06-01', toDate: '2026-06-30' },
-      profit: {
-        netSalesRevenue: 50000,
-        taxCollected: 0,
-        cogs: 30000,
-        grossProfit: 20000,
-        operatingExpenses: 5000,
-        netProfit: 15000,
-      },
+    vi.spyOn(balanceService, 'computeSafeBalances').mockResolvedValue({
+      cash: 10000,
+      wallet: 0,
+      card: 0,
+      total: 10000,
     });
+    vi.spyOn(balanceService, 'computeDerivedStockMap').mockResolvedValue(
+      new Map(),
+    );
 
     const tx = {
       execute: vi

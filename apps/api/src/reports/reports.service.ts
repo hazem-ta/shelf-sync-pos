@@ -60,7 +60,8 @@ export class ReportsService {
     auth: AuthContext,
   ): Promise<DashboardSummaryResponse> {
     const canViewSafes = auth.permissions.has('safes:expenses');
-    const canViewParties = auth.permissions.has('parties:read');
+    const canViewCustomers = auth.permissions.has('parties:read');
+    const canViewSuppliers = auth.permissions.has('parties:manage');
     const canViewProfit = auth.permissions.has('reports:profit');
 
     return this.databaseService.withTenant(tenantId, async (tx) => {
@@ -78,13 +79,34 @@ export class ReportsService {
         low_stock_count: string;
         total_products_count: string;
       }>(sql`
+        WITH
+          s_agg AS (
+            SELECT
+              COUNT(*) AS today_sales_count,
+              COALESCE(SUM(s.total), 0) AS today_sales_total,
+              COALESCE(SUM(s.paid_total), 0) AS today_collected_total,
+              COALESCE(SUM(s.remaining_amount), 0) AS today_credit_total
+            FROM sales s
+            WHERE s.tenant_id = ${tenantId}
+              AND s.cancelled_at IS NULL
+              AND s.date = ${todayDate}
+          ),
+          p_agg AS (
+            SELECT
+              COUNT(*) FILTER (WHERE p.low_stock_threshold > 0 AND p.stock_qty <= p.low_stock_threshold) AS low_stock_count,
+              COUNT(*) AS total_products_count
+            FROM products p
+            WHERE p.tenant_id = ${tenantId} AND p.is_active = true
+          )
         SELECT
-          COALESCE((SELECT COUNT(*) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date = ${todayDate}), 0)::bigint::text AS today_sales_count,
-          COALESCE((SELECT SUM(s.total) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date = ${todayDate}), 0)::bigint::text AS today_sales_total,
-          COALESCE((SELECT SUM(s.paid_total) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date = ${todayDate}), 0)::bigint::text AS today_collected_total,
-          COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date = ${todayDate}), 0)::bigint::text AS today_credit_total,
-          COALESCE((SELECT COUNT(*) FROM products p WHERE p.tenant_id = ${tenantId} AND p.is_active = true AND p.low_stock_threshold > 0 AND p.stock_qty <= p.low_stock_threshold), 0)::bigint::text AS low_stock_count,
-          COALESCE((SELECT COUNT(*) FROM products p WHERE p.tenant_id = ${tenantId} AND p.is_active = true), 0)::bigint::text AS total_products_count
+          s_agg.today_sales_count::bigint::text AS today_sales_count,
+          s_agg.today_sales_total::bigint::text AS today_sales_total,
+          s_agg.today_collected_total::bigint::text AS today_collected_total,
+          s_agg.today_credit_total::bigint::text AS today_credit_total,
+          p_agg.low_stock_count::bigint::text AS low_stock_count,
+          p_agg.total_products_count::bigint::text AS total_products_count
+        FROM s_agg
+        CROSS JOIN p_agg
       `);
 
       const kpi = kpiResult.rows[0];
@@ -107,18 +129,21 @@ export class ReportsService {
         : null;
 
       let totalCustomerReceivables: number | null = null;
-      let totalSupplierPayables: number | null = null;
-      if (canViewParties) {
+      if (canViewCustomers) {
         const custMap = await this.balanceService.computeCustomerBalancesMap(
-          tx,
-          tenantId,
-        );
-        const supMap = await this.balanceService.computeSupplierBalancesMap(
           tx,
           tenantId,
         );
         totalCustomerReceivables = 0;
         for (const v of custMap.values()) totalCustomerReceivables += v;
+      }
+
+      let totalSupplierPayables: number | null = null;
+      if (canViewSuppliers) {
+        const supMap = await this.balanceService.computeSupplierBalancesMap(
+          tx,
+          tenantId,
+        );
         totalSupplierPayables = 0;
         for (const v of supMap.values()) totalSupplierPayables += v;
       }
@@ -126,13 +151,16 @@ export class ReportsService {
       let todayGrossProfit: number | null = null;
       let todayNetProfit: number | null = null;
       if (canViewProfit) {
-        const todayRecon =
-          await this.balanceService.computeReconciliationSummary(tx, tenantId, {
+        const todayProfit = await this.balanceService.computeProfitSummary(
+          tx,
+          tenantId,
+          {
             fromDate: todayDate,
             toDate: todayDate,
-          });
-        todayGrossProfit = todayRecon.profit.grossProfit;
-        todayNetProfit = todayRecon.profit.netProfit;
+          },
+        );
+        todayGrossProfit = todayProfit.grossProfit;
+        todayNetProfit = todayProfit.netProfit;
       }
 
       return {
@@ -192,16 +220,44 @@ export class ReportsService {
         refunded_returns: string;
         credit_issued: string;
       }>(sql`
+        WITH
+          s_agg AS (
+            SELECT
+              COUNT(*) AS invoices_count,
+              COALESCE(SUM(s.total), 0) AS gross_sales_total,
+              COALESCE(SUM(s.discount_amount), 0) AS discounts_total,
+              COALESCE(SUM(s.tax_amount), 0) AS tax_total,
+              COALESCE(SUM(s.paid_total), 0) AS collected_sales,
+              COALESCE(SUM(s.remaining_amount), 0) AS credit_issued
+            FROM sales s
+            WHERE s.tenant_id = ${tenantId}
+              AND s.cancelled_at IS NULL
+              AND s.date >= ${fromDate}
+              AND s.date <= ${toDate}
+          ),
+          sr_agg AS (
+            SELECT
+              COUNT(*) AS returns_count,
+              COALESCE(SUM(sr.total_refund), 0) AS returns_total,
+              COALESCE(SUM(sr.cash_refund), 0) AS refunded_returns
+            FROM sale_returns sr
+            WHERE sr.tenant_id = ${tenantId}
+              AND sr.cancelled_at IS NULL
+              AND sr.date >= ${fromDate}
+              AND sr.date <= ${toDate}
+          )
         SELECT
-          COALESCE((SELECT COUNT(*) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS invoices_count,
-          COALESCE((SELECT SUM(s.total) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS gross_sales_total,
-          COALESCE((SELECT SUM(s.discount_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS discounts_total,
-          COALESCE((SELECT SUM(s.tax_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS tax_total,
-          COALESCE((SELECT COUNT(*) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.date >= ${fromDate} AND sr.date <= ${toDate}), 0)::bigint::text AS returns_count,
-          COALESCE((SELECT SUM(sr.total_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.date >= ${fromDate} AND sr.date <= ${toDate}), 0)::bigint::text AS returns_total,
-          COALESCE((SELECT SUM(s.paid_total) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS collected_sales,
-          COALESCE((SELECT SUM(sr.cash_refund) FROM sale_returns sr WHERE sr.tenant_id = ${tenantId} AND sr.cancelled_at IS NULL AND sr.date >= ${fromDate} AND sr.date <= ${toDate}), 0)::bigint::text AS refunded_returns,
-          COALESCE((SELECT SUM(s.remaining_amount) FROM sales s WHERE s.tenant_id = ${tenantId} AND s.cancelled_at IS NULL AND s.date >= ${fromDate} AND s.date <= ${toDate}), 0)::bigint::text AS credit_issued
+          s_agg.invoices_count::bigint::text AS invoices_count,
+          s_agg.gross_sales_total::bigint::text AS gross_sales_total,
+          s_agg.discounts_total::bigint::text AS discounts_total,
+          s_agg.tax_total::bigint::text AS tax_total,
+          sr_agg.returns_count::bigint::text AS returns_count,
+          sr_agg.returns_total::bigint::text AS returns_total,
+          s_agg.collected_sales::bigint::text AS collected_sales,
+          sr_agg.refunded_returns::bigint::text AS refunded_returns,
+          s_agg.credit_issued::bigint::text AS credit_issued
+        FROM s_agg
+        CROSS JOIN sr_agg
       `);
       const ss = salesSummaryRes.rows[0];
 
@@ -213,24 +269,49 @@ export class ReportsService {
         revenue: string;
         cogs: string;
       }>(sql`
+        WITH
+          sold AS (
+            SELECT
+              si.product_id,
+              SUM(si.base_qty) AS qty,
+              SUM(si.line_total) AS revenue,
+              SUM(si.base_qty::bigint * si.unit_cost_snapshot) AS cogs
+            FROM sale_items si
+            INNER JOIN sales s ON s.id = si.sale_id
+            WHERE si.tenant_id = ${tenantId}
+              AND s.tenant_id = ${tenantId}
+              AND s.cancelled_at IS NULL
+              AND s.date >= ${fromDate}
+              AND s.date <= ${toDate}
+            GROUP BY si.product_id
+          ),
+          returned AS (
+            SELECT
+              sri.product_id,
+              SUM(sri.base_qty) AS qty,
+              SUM(sri.line_total) AS revenue,
+              SUM(sri.base_qty::bigint * sri.unit_cost_snapshot) AS cogs
+            FROM sale_return_items sri
+            INNER JOIN sale_returns sr ON sr.id = sri.sale_return_id
+            WHERE sri.tenant_id = ${tenantId}
+              AND sr.tenant_id = ${tenantId}
+              AND sr.cancelled_at IS NULL
+              AND sr.date >= ${fromDate}
+              AND sr.date <= ${toDate}
+            GROUP BY sri.product_id
+          )
         SELECT
           p.id AS product_id,
           p.name AS product_name,
           p.minor_unit_label,
-          SUM(si.base_qty)::bigint::text AS sold_base_qty,
-          SUM(si.line_total)::bigint::text AS revenue,
-          SUM(si.base_qty::bigint * si.unit_cost_snapshot)::bigint::text AS cogs
-        FROM sale_items si
-        INNER JOIN sales s ON s.id = si.sale_id
-        INNER JOIN products p ON p.id = si.product_id
-        WHERE si.tenant_id = ${tenantId}
-          AND s.tenant_id = ${tenantId}
-          AND p.tenant_id = ${tenantId}
-          AND s.cancelled_at IS NULL
-          AND s.date >= ${fromDate}
-          AND s.date <= ${toDate}
-        GROUP BY p.id, p.name, p.minor_unit_label
-        ORDER BY SUM(si.line_total) DESC
+          (sold.qty - COALESCE(returned.qty, 0))::bigint::text AS sold_base_qty,
+          (sold.revenue - COALESCE(returned.revenue, 0))::bigint::text AS revenue,
+          (sold.cogs - COALESCE(returned.cogs, 0))::bigint::text AS cogs
+        FROM sold
+        INNER JOIN products p ON p.id = sold.product_id AND p.tenant_id = ${tenantId}
+        LEFT JOIN returned ON returned.product_id = sold.product_id
+        WHERE (sold.qty - COALESCE(returned.qty, 0)) > 0
+        ORDER BY (sold.revenue - COALESCE(returned.revenue, 0)) DESC
         LIMIT 10
       `);
 
@@ -258,14 +339,14 @@ export class ReportsService {
         low_stock_count: string;
       }>(sql`
         SELECT
-          COUNT(*)::bigint::text AS active_products_count,
+          COALESCE(COUNT(*) FILTER (WHERE p.is_active = true), 0)::bigint::text AS active_products_count,
           COALESCE(SUM(p.stock_qty), 0)::bigint::text AS total_stock_units,
           COALESCE(SUM(p.stock_qty::bigint * p.unit_cost), 0)::bigint::text AS total_cost_value,
           COALESCE(SUM(p.stock_qty::bigint * p.minor_sell_price), 0)::bigint::text AS total_retail_value,
           COALESCE(COUNT(*) FILTER (WHERE p.stock_qty > 0 AND p.unit_cost = 0), 0)::bigint::text AS zero_cost_products_count,
-          COALESCE(COUNT(*) FILTER (WHERE p.low_stock_threshold > 0 AND p.stock_qty <= p.low_stock_threshold), 0)::bigint::text AS low_stock_count
+          COALESCE(COUNT(*) FILTER (WHERE p.is_active = true AND p.low_stock_threshold > 0 AND p.stock_qty <= p.low_stock_threshold), 0)::bigint::text AS low_stock_count
         FROM products p
-        WHERE p.tenant_id = ${tenantId} AND p.is_active = true
+        WHERE p.tenant_id = ${tenantId} AND (p.is_active = true OR p.stock_qty > 0)
       `);
       const inv = invRes.rows[0];
 
@@ -413,11 +494,31 @@ export class ReportsService {
       const debtors = mapParties(debtorsRes.rows);
       const creditors = mapParties(creditorsRes.rows);
 
-      const reconciliation =
-        await this.balanceService.computeReconciliationSummary(tx, tenantId, {
-          fromDate,
-          toDate,
-        });
+      const safeBalances = await this.balanceService.computeSafeBalances(
+        tx,
+        tenantId,
+      );
+      const derivedStockMap = await this.balanceService.computeDerivedStockMap(
+        tx,
+        tenantId,
+      );
+      const inventoryMismatches = [];
+      for (const [productId, entry] of derivedStockMap.entries()) {
+        if (entry.storedStockQty !== entry.derivedStockQty) {
+          inventoryMismatches.push({
+            productId,
+            productName: entry.productName,
+            storedStockQty: entry.storedStockQty,
+            derivedStockQty: entry.derivedStockQty,
+          });
+        }
+      }
+      const profit = canViewProfit
+        ? await this.balanceService.computeProfitSummary(tx, tenantId, {
+            fromDate,
+            toDate,
+          })
+        : null;
 
       return {
         period: { fromDate, toDate },
@@ -454,8 +555,12 @@ export class ReportsService {
           topCreditors: creditors.top5,
         },
         reconciliation: {
-          ...reconciliation,
-          profit: canViewProfit ? reconciliation.profit : null,
+          safeBalances,
+          totalCustomerReceivables: debtors.total,
+          totalSupplierPayables: creditors.total,
+          inventoryMismatches,
+          period: { fromDate, toDate },
+          profit,
         },
       };
     });

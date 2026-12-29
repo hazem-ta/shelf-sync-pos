@@ -1,4 +1,11 @@
-import { Inject, Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
@@ -23,7 +30,8 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
-export class DatabaseService implements OnModuleDestroy {
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(DatabaseService.name);
   private readonly pool: Pool | null = null;
   private readonly db: DatabaseClient | null = null;
 
@@ -53,8 +61,31 @@ export class DatabaseService implements OnModuleDestroy {
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
+      query_timeout: 30_000,
+    });
+    this.pool.on('error', (err) => {
+      this.logger.error(
+        `Unexpected idle PostgreSQL pool error: ${err instanceof Error ? err.message : String(err)}`,
+      );
     });
     this.db = drizzle(this.pool, { schema });
+  }
+
+  async onModuleInit(): Promise<void> {
+    const env = loadEnv();
+    if (env.NODE_ENV !== 'production' || !this.db) {
+      return;
+    }
+
+    const result = await this.db.execute<{ rolbypassrls: boolean }>(
+      sql`SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user`,
+    );
+    const bypassesRls = Boolean(result.rows[0]?.rolbypassrls);
+    if (bypassesRls) {
+      throw new Error(
+        'Refusing to start in production with a PostgreSQL role that has BYPASSRLS enabled. Use DATABASE_URL_APP_USER with the non-bypass app_user role.',
+      );
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

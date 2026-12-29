@@ -258,6 +258,14 @@ export class PurchasesService {
           statusCode: 201,
         },
         async () => {
+          // Canonical lock order: safes -> supplier
+          await this.balanceService.lockSafes(tx, tenantId);
+          await this.balanceService.lockSupplier(
+            tx,
+            tenantId,
+            input.supplierId,
+          );
+
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -269,14 +277,6 @@ export class PurchasesService {
           if (input.paidCard > 0) {
             this.balanceService.assertSafeEnabled('card', settings);
           }
-
-          // Canonical lock order: safes -> supplier
-          await this.balanceService.lockSafes(tx, tenantId);
-          await this.balanceService.lockSupplier(
-            tx,
-            tenantId,
-            input.supplierId,
-          );
 
           const [supplier] = await tx
             .select()
@@ -374,7 +374,9 @@ export class PurchasesService {
               product.id,
               (stockIncrementByProduct.get(product.id) ?? 0) + baseQty,
             );
-            lastBaseCostByProduct.set(product.id, baseUnitCost);
+            if (baseUnitCost > 0) {
+              lastBaseCostByProduct.set(product.id, baseUnitCost);
+            }
 
             preparedItems.push({
               productId: product.id,
@@ -437,13 +439,15 @@ export class PurchasesService {
           // Increment stock & update last purchase cost per product (sorted by productId)
           for (const productId of uniqueProductIds) {
             const qtyToAdd = stockIncrementByProduct.get(productId) ?? 0;
-            const latestCost = lastBaseCostByProduct.get(productId) ?? 0;
+            const latestCost = lastBaseCostByProduct.get(productId);
 
             await tx
               .update(products)
               .set({
                 stockQty: sql`${products.stockQty} + ${qtyToAdd}`,
-                unitCost: latestCost,
+                ...(latestCost !== undefined && latestCost > 0
+                  ? { unitCost: latestCost }
+                  : {}),
                 updatedAt: new Date(),
               })
               .where(
@@ -560,6 +564,14 @@ export class PurchasesService {
         throw new BadRequestException('تم إلغاء هذه الفاتورة مسبقاً');
       }
 
+      if (parsePgBigInt(purchase.paidCard) > 0) {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
+      }
+
       const activeReturns = await tx
         .select({ id: purchaseReturns.id })
         .from(purchaseReturns)
@@ -647,6 +659,31 @@ export class PurchasesService {
         .where(
           and(eq(purchases.tenantId, tenantId), eq(purchases.id, purchaseId)),
         );
+
+      // Recompute product unitCost from the latest remaining active purchase line (fallback: openingUnitCost)
+      for (const productId of Array.from(deductByProduct.keys()).sort()) {
+        await tx.execute(sql`
+          UPDATE products p
+          SET
+            unit_cost = COALESCE(
+              (
+                SELECT pi.base_unit_cost
+                FROM purchase_items pi
+                INNER JOIN purchases hdr ON hdr.id = pi.purchase_id
+                WHERE pi.tenant_id = ${tenantId}
+                  AND hdr.tenant_id = ${tenantId}
+                  AND pi.product_id = p.id
+                  AND hdr.cancelled_at IS NULL
+                  AND pi.base_unit_cost > 0
+                ORDER BY hdr.date DESC, hdr.created_at DESC, pi.id DESC
+                LIMIT 1
+              ),
+              p.opening_unit_cost
+            ),
+            updated_at = NOW()
+          WHERE p.tenant_id = ${tenantId} AND p.id = ${productId}
+        `);
+      }
 
       return this.loadPurchaseDetail(tx, tenantId, purchaseId);
     });

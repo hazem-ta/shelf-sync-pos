@@ -82,7 +82,11 @@ describe('ShiftsService unit checks', () => {
     const tx = {
       execute: vi
         .fn()
-        .mockResolvedValueOnce({ rows: [] }) // advisory lock
+        .mockResolvedValueOnce({ rows: [] }) // safes advisory lock
+        .mockResolvedValueOnce({ rows: [] }) // shift advisory lock
+        .mockResolvedValueOnce({
+          rows: [{ now: new Date('2026-06-01T16:00:00.000Z') }],
+        }) // clock_timestamp()
         .mockResolvedValueOnce({
           rows: [
             {

@@ -13,12 +13,14 @@ import {
   type CreatePartyPaymentInput,
   createPartyPaymentSchema,
   createPartySchema,
+  formatMoney,
   normalizeName,
   normalizePhone,
   type PartyResponse,
   type PartyStatementEntry,
   type PartyStatementResponse,
   type SafeType,
+  todayInputInTz,
   type UpdatePartyInput,
   updatePartySchema,
 } from '@shelf-sync/shared';
@@ -224,6 +226,7 @@ interface StatementEvent {
 function finalizeStatementEntries(
   party: CustomerRow | SupplierRow,
   events: StatementEvent[],
+  timezone: string,
 ): { entries: PartyStatementEntry[]; finalBalance: number } {
   const entries: PartyStatementEntry[] = [];
   let runningBalance = 0;
@@ -234,7 +237,7 @@ function finalizeStatementEntries(
     entries.push({
       id: `opening-${party.id}`,
       type: 'opening_balance',
-      date: party.createdAt.toISOString().slice(0, 10),
+      date: todayInputInTz(timezone, party.createdAt),
       createdAt: party.createdAt.toISOString(),
       description: 'رصيد افتتاحي',
       safeType: null,
@@ -281,6 +284,8 @@ function buildCustomerStatementEntries(
   payments: CustomerPaymentRow[],
   customerSales: SaleRow[],
   customerSaleReturns: SaleReturnRow[],
+  timezone: string,
+  currencyLabel: string,
 ): { entries: PartyStatementEntry[]; finalBalance: number } {
   const events: StatementEvent[] = [];
 
@@ -326,7 +331,7 @@ function buildCustomerStatementEntries(
     const cashRefund = parsePgBigInt(ret.cashRefund);
     const refundNote =
       cashRefund > 0 && ret.refundSafeType
-        ? ` (رد نقدي ${(cashRefund / 100).toFixed(2)} من ${safeLabelAr(ret.refundSafeType as SafeType)})`
+        ? ` (رد نقدي ${formatMoney(cashRefund, currencyLabel)} من ${safeLabelAr(ret.refundSafeType as SafeType)})`
         : '';
     const baseDescription = `مرتجع بيع ${ret.returnNo}${refundNote}`;
     events.push({
@@ -343,7 +348,7 @@ function buildCustomerStatementEntries(
     });
   }
 
-  return finalizeStatementEntries(customer, events);
+  return finalizeStatementEntries(customer, events, timezone);
 }
 
 function buildSupplierStatementEntries(
@@ -351,6 +356,8 @@ function buildSupplierStatementEntries(
   payments: SupplierPaymentRow[],
   supplierPurchases: PurchaseRow[],
   supplierPurchaseReturns: PurchaseReturnRow[],
+  timezone: string,
+  currencyLabel: string,
 ): { entries: PartyStatementEntry[]; finalBalance: number } {
   const events: StatementEvent[] = [];
 
@@ -398,7 +405,7 @@ function buildSupplierStatementEntries(
     const cashRefund = parsePgBigInt(ret.cashRefund);
     const refundNote =
       cashRefund > 0 && ret.refundSafeType
-        ? ` (استرداد نقدي ${(cashRefund / 100).toFixed(2)} إلى ${safeLabelAr(ret.refundSafeType as SafeType)})`
+        ? ` (استرداد نقدي ${formatMoney(cashRefund, currencyLabel)} إلى ${safeLabelAr(ret.refundSafeType as SafeType)})`
         : '';
     const baseDescription = `مرتجع توريد ${ret.returnNo}${refundNote}`;
     events.push({
@@ -415,7 +422,7 @@ function buildSupplierStatementEntries(
     });
   }
 
-  return finalizeStatementEntries(supplier, events);
+  return finalizeStatementEntries(supplier, events, timezone);
 }
 
 @Injectable()
@@ -518,7 +525,7 @@ export class PartiesService {
     const input: UpdatePartyInput = parsed.data;
 
     return this.databaseService.withTenant(tenantId, async (tx) => {
-      if (input.openingBalance !== undefined) {
+      if (input.openingBalance !== undefined || input.isActive === false) {
         await this.balanceService.lockCustomer(tx, tenantId, customerId);
       }
 
@@ -554,6 +561,12 @@ export class PartiesService {
           );
         }
         nextBalance = candidateBalance;
+      }
+
+      if (input.isActive === false && nextBalance > 0) {
+        throw new BadRequestException(
+          'لا يمكن تعطيل العميل طالما عليه رصيد مديونية قائم',
+        );
       }
 
       const patch: Partial<typeof customers.$inferInsert> = {
@@ -643,11 +656,17 @@ export class PartiesService {
         )
         .orderBy(asc(saleReturns.date), asc(saleReturns.createdAt));
 
+      const settings = await this.balanceService.getTenantSettingsOrThrow(
+        tx,
+        tenantId,
+      );
       const { entries, finalBalance } = buildCustomerStatementEntries(
         customer,
         payments,
         customerSales,
         customerSaleReturns,
+        settings.timezone,
+        settings.currencyLabel,
       );
 
       return {
@@ -686,6 +705,9 @@ export class PartiesService {
           statusCode: 201,
         },
         async () => {
+          await this.balanceService.lockSafes(tx, tenantId);
+          await this.balanceService.lockCustomer(tx, tenantId, customerId);
+
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -695,9 +717,6 @@ export class PartiesService {
             settings.timezone,
           );
           this.balanceService.assertSafeEnabled(input.safeType, settings);
-
-          await this.balanceService.lockSafes(tx, tenantId);
-          await this.balanceService.lockCustomer(tx, tenantId, customerId);
 
           const currentCustomerBalance =
             await this.balanceService.computeCustomerBalance(
@@ -773,6 +792,14 @@ export class PartiesService {
 
       if (payment.cancelledAt !== null) {
         throw new BadRequestException('تم إلغاء هذه الدفعة مسبقاً');
+      }
+
+      if (payment.safeType === 'card') {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
       }
 
       const safeBalances = await this.balanceService.computeSafeBalances(
@@ -898,7 +925,7 @@ export class PartiesService {
     const input: UpdatePartyInput = parsed.data;
 
     return this.databaseService.withTenant(tenantId, async (tx) => {
-      if (input.openingBalance !== undefined) {
+      if (input.openingBalance !== undefined || input.isActive === false) {
         await this.balanceService.lockSupplier(tx, tenantId, supplierId);
       }
 
@@ -934,6 +961,12 @@ export class PartiesService {
           );
         }
         nextBalance = candidateBalance;
+      }
+
+      if (input.isActive === false && nextBalance > 0) {
+        throw new BadRequestException(
+          'لا يمكن تعطيل المورد طالما له رصيد مستحق قائم',
+        );
       }
 
       const patch: Partial<typeof suppliers.$inferInsert> = {
@@ -1023,11 +1056,17 @@ export class PartiesService {
         )
         .orderBy(asc(purchaseReturns.date), asc(purchaseReturns.createdAt));
 
+      const settings = await this.balanceService.getTenantSettingsOrThrow(
+        tx,
+        tenantId,
+      );
       const { entries, finalBalance } = buildSupplierStatementEntries(
         supplier,
         payments,
         supplierPurchases,
         supplierPurchaseReturns,
+        settings.timezone,
+        settings.currencyLabel,
       );
 
       return {
@@ -1066,6 +1105,9 @@ export class PartiesService {
           statusCode: 201,
         },
         async () => {
+          await this.balanceService.lockSafes(tx, tenantId);
+          await this.balanceService.lockSupplier(tx, tenantId, supplierId);
+
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -1075,9 +1117,6 @@ export class PartiesService {
             settings.timezone,
           );
           this.balanceService.assertSafeEnabled(input.safeType, settings);
-
-          await this.balanceService.lockSafes(tx, tenantId);
-          await this.balanceService.lockSupplier(tx, tenantId, supplierId);
 
           const currentSupplierBalance =
             await this.balanceService.computeSupplierBalance(
@@ -1163,6 +1202,14 @@ export class PartiesService {
 
       if (payment.cancelledAt !== null) {
         throw new BadRequestException('تم إلغاء هذه الدفعة مسبقاً');
+      }
+
+      if (payment.safeType === 'card') {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
       }
 
       const [updated] = await tx

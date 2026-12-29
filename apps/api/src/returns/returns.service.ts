@@ -277,21 +277,6 @@ export class ReturnsService {
           statusCode: 201,
         },
         async () => {
-          const settings = await this.balanceService.getTenantSettingsOrThrow(
-            tx,
-            tenantId,
-          );
-          this.balanceService.assertDateNotFuture(
-            input.date,
-            settings.timezone,
-          );
-          if (input.refundSafeType) {
-            this.balanceService.assertSafeEnabled(
-              input.refundSafeType,
-              settings,
-            );
-          }
-
           let saleId: string | null = null;
           let saleInvoiceNo: string | null = null;
           let customerId: string | null = null;
@@ -341,6 +326,21 @@ export class ReturnsService {
               );
             }
             await this.balanceService.lockSale(tx, tenantId, input.saleId);
+
+            const settings = await this.balanceService.getTenantSettingsOrThrow(
+              tx,
+              tenantId,
+            );
+            this.balanceService.assertDateNotFuture(
+              input.date,
+              settings.timezone,
+            );
+            if (input.refundSafeType) {
+              this.balanceService.assertSafeEnabled(
+                input.refundSafeType,
+                settings,
+              );
+            }
 
             const [sale] = await tx
               .select()
@@ -442,7 +442,16 @@ export class ReturnsService {
               const unitPrice = parsePgBigInt(si.unitPrice);
               const lineTotal = reqItem.qty * unitPrice;
               const baseQty = reqItem.qty * si.unitFactor;
+              if (
+                !Number.isSafeInteger(baseQty) ||
+                !Number.isSafeInteger(lineTotal)
+              ) {
+                throw new BadRequestException('قيمة البند تتجاوز الحد الآمن');
+              }
               itemsSubtotal += lineTotal;
+              if (!Number.isSafeInteger(itemsSubtotal)) {
+                throw new BadRequestException('إجمالي المرتجع يتجاوز الحد الآمن');
+              }
               requestedQtyMap.set(si.id, reqItem.qty);
 
               preparedItems.push({
@@ -466,12 +475,24 @@ export class ReturnsService {
               );
             }
 
+            const prevItemsSubtotal = prevReturns.reduce(
+              (acc, r) => acc + parsePgBigInt(r.itemsSubtotal),
+              0,
+            );
             const prevDiscountShare = prevReturns.reduce(
               (acc, r) => acc + parsePgBigInt(r.discountShare),
               0,
             );
+            const prevNetSubtotal = prevReturns.reduce(
+              (acc, r) => acc + parsePgBigInt(r.netSubtotal),
+              0,
+            );
             const prevTaxShare = prevReturns.reduce(
               (acc, r) => acc + parsePgBigInt(r.taxShare),
+              0,
+            );
+            const prevTotalRefund = prevReturns.reduce(
+              (acc, r) => acc + parsePgBigInt(r.totalRefund),
               0,
             );
             const prevCreditApplied = prevReturns.reduce(
@@ -489,24 +510,33 @@ export class ReturnsService {
             const saleDiscount = parsePgBigInt(sale.discountAmount);
             const saleSubtotal = parsePgBigInt(sale.subtotal);
             const saleTax = parsePgBigInt(sale.taxAmount);
+            const saleTotal = parsePgBigInt(sale.total);
 
             if (isReturningAllRemaining) {
-              discountShare = Math.max(0, saleDiscount - prevDiscountShare);
+              discountShare = Math.min(
+                itemsSubtotal,
+                Math.max(0, saleDiscount - prevDiscountShare),
+              );
               netSubtotal = itemsSubtotal - discountShare;
               taxShare = Math.max(0, saleTax - prevTaxShare);
             } else {
+              const cumDiscount = computeProportionalShare(
+                prevItemsSubtotal + itemsSubtotal,
+                saleSubtotal,
+                saleDiscount,
+              );
               discountShare = Math.min(
-                Math.max(0, saleDiscount - prevDiscountShare),
-                computeProportionalShare(
-                  itemsSubtotal,
-                  saleSubtotal,
-                  saleDiscount,
-                ),
+                itemsSubtotal,
+                Math.max(0, cumDiscount - prevDiscountShare),
               );
               netSubtotal = itemsSubtotal - discountShare;
+              const cumTax = computeTaxAmount(
+                prevNetSubtotal + netSubtotal,
+                sale.taxRateBps,
+              );
               taxShare = Math.min(
                 Math.max(0, saleTax - prevTaxShare),
-                computeTaxAmount(netSubtotal, sale.taxRateBps),
+                Math.max(0, cumTax - prevTaxShare),
               );
             }
 
@@ -514,6 +544,11 @@ export class ReturnsService {
             if (totalRefund <= 0) {
               throw new BadRequestException(
                 'صافي قيمة المرتجع يجب أن يكون أكبر من صفر',
+              );
+            }
+            if (prevTotalRefund + totalRefund > saleTotal) {
+              throw new BadRequestException(
+                'إجمالي المرتجعات التراكمية يتجاوز إجمالي الفاتورة الأصلية',
               );
             }
 
@@ -543,6 +578,21 @@ export class ReturnsService {
             customerId = input.customerId;
             await this.balanceService.lockSafes(tx, tenantId);
             await this.balanceService.lockCustomer(tx, tenantId, customerId);
+
+            const settings = await this.balanceService.getTenantSettingsOrThrow(
+              tx,
+              tenantId,
+            );
+            this.balanceService.assertDateNotFuture(
+              input.date,
+              settings.timezone,
+            );
+            if (input.refundSafeType) {
+              this.balanceService.assertSafeEnabled(
+                input.refundSafeType,
+                settings,
+              );
+            }
 
             const [customer] = await tx
               .select()
@@ -602,7 +652,16 @@ export class ReturnsService {
 
               const baseQty = reqItem.qty * unitFactor;
               const lineTotal = reqItem.qty * reqItem.unitPrice;
+              if (
+                !Number.isSafeInteger(baseQty) ||
+                !Number.isSafeInteger(lineTotal)
+              ) {
+                throw new BadRequestException('قيمة البند تتجاوز الحد الآمن');
+              }
               itemsSubtotal += lineTotal;
+              if (!Number.isSafeInteger(itemsSubtotal)) {
+                throw new BadRequestException('إجمالي المرتجع يتجاوز الحد الآمن');
+              }
 
               preparedItems.push({
                 saleItemId: null,
@@ -797,6 +856,17 @@ export class ReturnsService {
         throw new BadRequestException('تم إلغاء هذا المرتجع مسبقاً');
       }
 
+      if (
+        parsePgBigInt(existing.cashRefund) > 0 &&
+        existing.refundSafeType === 'card'
+      ) {
+        const settings = await this.balanceService.getTenantSettingsOrThrow(
+          tx,
+          tenantId,
+        );
+        this.balanceService.assertSafeEnabled('card', settings);
+      }
+
       const items = await tx
         .select()
         .from(saleReturnItems)
@@ -986,21 +1056,6 @@ export class ReturnsService {
           statusCode: 201,
         },
         async () => {
-          const settings = await this.balanceService.getTenantSettingsOrThrow(
-            tx,
-            tenantId,
-          );
-          this.balanceService.assertDateNotFuture(
-            input.date,
-            settings.timezone,
-          );
-          if (input.refundSafeType) {
-            this.balanceService.assertSafeEnabled(
-              input.refundSafeType,
-              settings,
-            );
-          }
-
           let purchaseId: string | null = null;
           let purchaseNo: string | null = null;
           let supplierId: string;
@@ -1052,6 +1107,21 @@ export class ReturnsService {
               tenantId,
               input.purchaseId,
             );
+
+            const settings = await this.balanceService.getTenantSettingsOrThrow(
+              tx,
+              tenantId,
+            );
+            this.balanceService.assertDateNotFuture(
+              input.date,
+              settings.timezone,
+            );
+            if (input.refundSafeType) {
+              this.balanceService.assertSafeEnabled(
+                input.refundSafeType,
+                settings,
+              );
+            }
 
             const [purchase] = await tx
               .select()
@@ -1159,7 +1229,18 @@ export class ReturnsService {
               const unitCost = parsePgBigInt(pi.unitCost);
               const lineTotal = reqItem.qty * unitCost;
               const baseQty = reqItem.qty * pi.unitFactor;
+              if (
+                !Number.isSafeInteger(baseQty) ||
+                !Number.isSafeInteger(lineTotal)
+              ) {
+                throw new BadRequestException('قيمة البند تتجاوز الحد الآمن');
+              }
               itemsSubtotal += lineTotal;
+              if (!Number.isSafeInteger(itemsSubtotal)) {
+                throw new BadRequestException(
+                  'إجمالي مرتجع التوريد يتجاوز الحد الآمن',
+                );
+              }
               requestedQtyMap.set(pi.id, reqItem.qty);
 
               preparedItems.push({
@@ -1182,8 +1263,16 @@ export class ReturnsService {
               );
             }
 
+            const prevItemsSubtotal = prevReturns.reduce(
+              (acc, r) => acc + parsePgBigInt(r.itemsSubtotal),
+              0,
+            );
             const prevDiscountShare = prevReturns.reduce(
               (acc, r) => acc + parsePgBigInt(r.discountShare),
+              0,
+            );
+            const prevTotalRefund = prevReturns.reduce(
+              (acc, r) => acc + parsePgBigInt(r.totalRefund),
               0,
             );
             const prevCreditApplied = prevReturns.reduce(
@@ -1200,17 +1289,22 @@ export class ReturnsService {
 
             const purchaseDiscount = parsePgBigInt(purchase.discountAmount);
             const purchaseSubtotal = parsePgBigInt(purchase.subtotal);
+            const purchaseTotal = parsePgBigInt(purchase.total);
 
             if (isReturningAllRemaining) {
-              discountShare = Math.max(0, purchaseDiscount - prevDiscountShare);
-            } else {
               discountShare = Math.min(
+                itemsSubtotal,
                 Math.max(0, purchaseDiscount - prevDiscountShare),
-                computeProportionalShare(
-                  itemsSubtotal,
-                  purchaseSubtotal,
-                  purchaseDiscount,
-                ),
+              );
+            } else {
+              const cumDiscount = computeProportionalShare(
+                prevItemsSubtotal + itemsSubtotal,
+                purchaseSubtotal,
+                purchaseDiscount,
+              );
+              discountShare = Math.min(
+                itemsSubtotal,
+                Math.max(0, cumDiscount - prevDiscountShare),
               );
             }
 
@@ -1218,6 +1312,11 @@ export class ReturnsService {
             if (totalRefund <= 0) {
               throw new BadRequestException(
                 'صافي قيمة مرتجع التوريد يجب أن يكون أكبر من صفر',
+              );
+            }
+            if (prevTotalRefund + totalRefund > purchaseTotal) {
+              throw new BadRequestException(
+                'إجمالي مرتجعات التوريد التراكمية يتجاوز إجمالي الفاتورة الأصلية',
               );
             }
 
@@ -1242,6 +1341,21 @@ export class ReturnsService {
             supplierId = input.supplierId;
             await this.balanceService.lockSafes(tx, tenantId);
             await this.balanceService.lockSupplier(tx, tenantId, supplierId);
+
+            const settings = await this.balanceService.getTenantSettingsOrThrow(
+              tx,
+              tenantId,
+            );
+            this.balanceService.assertDateNotFuture(
+              input.date,
+              settings.timezone,
+            );
+            if (input.refundSafeType) {
+              this.balanceService.assertSafeEnabled(
+                input.refundSafeType,
+                settings,
+              );
+            }
 
             const [supplier] = await tx
               .select()
@@ -1301,7 +1415,18 @@ export class ReturnsService {
 
               const baseQty = reqItem.qty * unitFactor;
               const lineTotal = reqItem.qty * reqItem.unitCost;
+              if (
+                !Number.isSafeInteger(baseQty) ||
+                !Number.isSafeInteger(lineTotal)
+              ) {
+                throw new BadRequestException('قيمة البند تتجاوز الحد الآمن');
+              }
               itemsSubtotal += lineTotal;
+              if (!Number.isSafeInteger(itemsSubtotal)) {
+                throw new BadRequestException(
+                  'إجمالي مرتجع التوريد يتجاوز الحد الآمن',
+                );
+              }
 
               preparedItems.push({
                 purchaseItemId: null,

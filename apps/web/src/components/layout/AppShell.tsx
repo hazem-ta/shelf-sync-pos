@@ -66,7 +66,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/purchases', label: 'المشتريات', icon: Truck, requiredPermission: 'purchases:manage' },
   { to: '/products', label: 'المنتجات', icon: Package, requiredPermission: 'catalog:read' },
   { to: '/customers', label: 'العملاء', icon: Users, requiredPermission: 'parties:read' },
-  { to: '/suppliers', label: 'الموردين', icon: Building2, requiredPermission: 'parties:read' },
+  { to: '/suppliers', label: 'الموردين', icon: Building2, requiredPermission: 'parties:manage' },
   { to: '/safes', label: 'الخزن والمصاريف', icon: Wallet, requiredPermission: 'safes:expenses' },
   { to: '/shifts', label: 'الورديات', icon: Clock, requiredPermission: 'pos:sell' },
   { to: '/reports', label: 'التقارير', icon: BarChart3, requiredPermission: 'reports:operational' },
@@ -106,6 +106,8 @@ interface AppShellViewProps {
   orgId: string | null;
   getToken: () => Promise<string | null>;
   isLoadingContext: boolean;
+  contextError?: string | null;
+  onRetryContext?: () => void;
 }
 
 function AppShellView({
@@ -115,6 +117,8 @@ function AppShellView({
   orgId,
   getToken,
   isLoadingContext,
+  contextError,
+  onRetryContext,
 }: AppShellViewProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -122,7 +126,7 @@ function AppShellView({
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: fetchHealth,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
     retry: 1,
   });
 
@@ -134,7 +138,12 @@ function AppShellView({
     ? NAV_ITEMS.filter(
         (item) => !item.requiredPermission || effectivePermissions.has(item.requiredPermission),
       )
-    : NAV_ITEMS;
+    : showClerkAuth
+      ? NAV_ITEMS.filter((item) => !item.requiredPermission)
+      : NAV_ITEMS;
+
+  const canAccessOnboarding =
+    !showClerkAuth || Boolean(effectivePermissions?.has('settings:manage'));
 
   const isHealthy = healthQuery.isSuccess && healthQuery.data?.status === 'ok';
   const currentTitle =
@@ -231,28 +240,30 @@ function AppShellView({
         </nav>
 
         <div className="border-t border-border p-3 space-y-3">
-          <Link
-            to="/onboarding"
-            onClick={() => setMobileMenuOpen(false)}
-            className={cn(
-              'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
-              pathname === '/onboarding'
-                ? 'border-primary bg-primary text-primary-foreground'
-                : needsOnboarding
-                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                  : 'border-border bg-muted/40 text-foreground hover:bg-secondary',
-            )}
-          >
-            <span className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>إعداد المتجر</span>
-            </span>
-            {needsOnboarding ? (
-              <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
-                مطلوب
-              </Badge>
-            ) : null}
-          </Link>
+          {canAccessOnboarding ? (
+            <Link
+              to="/onboarding"
+              onClick={() => setMobileMenuOpen(false)}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
+                pathname === '/onboarding'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : needsOnboarding
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'border-border bg-muted/40 text-foreground hover:bg-secondary',
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 shrink-0" />
+                <span>إعداد المتجر</span>
+              </span>
+              {needsOnboarding ? (
+                <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                  مطلوب
+                </Badge>
+              ) : null}
+            </Link>
+          ) : null}
 
           <div className="px-1 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">بيئة متعددة المستأجرين</p>
@@ -299,6 +310,21 @@ function AppShellView({
 
         <main className="flex-1 p-4 lg:p-6 print:p-0">
           <div className="mx-auto max-w-6xl print:max-w-none">
+            {contextError ? (
+              <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                <span>تعذر تحميل بيانات المتجر: {contextError}</span>
+                {onRetryContext ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={onRetryContext}
+                  >
+                    إعادة المحاولة
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <Outlet />
           </div>
         </main>
@@ -333,6 +359,14 @@ function ClerkAwareAppShell() {
       orgId={orgId ?? null}
       getToken={resolveToken}
       isLoadingContext={tenantQuery.isLoading}
+      contextError={
+        tenantQuery.isError
+          ? tenantQuery.error instanceof Error
+            ? tenantQuery.error.message
+            : 'خطأ غير معروف'
+          : null
+      }
+      onRetryContext={() => void tenantQuery.refetch()}
     />
   );
 }

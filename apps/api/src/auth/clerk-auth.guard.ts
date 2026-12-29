@@ -18,11 +18,11 @@ export interface ClerkJwtPayload {
   sub?: string;
   org_id?: string | null;
   org_role?: string | null;
-  org_permissions?: readonly string[] | null;
+  org_permissions?: readonly string[] | string | null;
   o?: {
     id?: string | null;
     rol?: string | null;
-    per?: readonly string[] | null;
+    per?: readonly string[] | string | null;
   } | null;
   [key: string]: unknown;
 }
@@ -59,10 +59,18 @@ export class ClerkAuthGuard implements CanActivate {
 
     let payload: ClerkJwtPayload;
     try {
+      const env = loadEnv();
+      const authorizedParties =
+        env.NODE_ENV === 'production'
+          ? env.WEB_ORIGIN.split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
       payload = this.verifier
         ? await this.verifier(token, secretKey)
         : ((await verifyToken(token, {
             secretKey,
+            ...(authorizedParties ? { authorizedParties } : {}),
           })) as unknown as ClerkJwtPayload);
     } catch {
       throw new UnauthorizedException('Invalid or expired authentication token');
@@ -76,7 +84,14 @@ export class ClerkAuthGuard implements CanActivate {
     const clerkOrgId = payload.org_id ?? payload.o?.id ?? null;
     const rawRole = payload.org_role ?? payload.o?.rol;
     const rawPerms = payload.org_permissions ?? payload.o?.per;
-    const explicitPermissions = Array.isArray(rawPerms) ? rawPerms : undefined;
+    const explicitPermissions = Array.isArray(rawPerms)
+      ? rawPerms
+      : typeof rawPerms === 'string'
+        ? rawPerms
+            .split(',')
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : undefined;
 
     const role = normalizeClerkRole(rawRole);
     const permissions = resolvePermissions(role, explicitPermissions);

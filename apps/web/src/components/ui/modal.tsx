@@ -21,6 +21,8 @@ const MAX_WIDTH_CLASS: Record<NonNullable<ModalProps['maxWidth']>, string> = {
   '4xl': 'max-w-4xl',
 };
 
+const openModalStack: symbol[] = [];
+
 export function Modal({
   open,
   onClose,
@@ -36,14 +38,26 @@ export function Modal({
       return;
     }
 
+    const modalId = Symbol('modal');
+    openModalStack.push(modalId);
+
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' &&
+        openModalStack[openModalStack.length - 1] === modalId
+      ) {
         onClose();
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const idx = openModalStack.lastIndexOf(modalId);
+      if (idx !== -1) {
+        openModalStack.splice(idx, 1);
+      }
+    };
   }, [open, onClose]);
 
   if (!open) {
@@ -54,7 +68,8 @@ export function Modal({
     <div
       className={cn(
         'fixed inset-0 z-50 flex items-center justify-center bg-foreground/45 p-3 backdrop-blur-sm sm:p-4',
-        hideChromeOnPrint && 'print:static print:block print:bg-white print:p-0',
+        hideChromeOnPrint &&
+          'print:static print:block print:bg-white print:p-0 print:backdrop-blur-none print:overflow-visible',
       )}
       role="dialog"
       aria-modal="true"
@@ -69,7 +84,8 @@ export function Modal({
         className={cn(
           'flex max-h-[90vh] w-full flex-col rounded-xl border border-border bg-card shadow-xl',
           MAX_WIDTH_CLASS[maxWidth],
-          hideChromeOnPrint && 'print-surface',
+          hideChromeOnPrint &&
+            'print-surface print:max-h-none print:overflow-visible print:border-0 print:shadow-none',
         )}
       >
         <div
@@ -97,7 +113,14 @@ export function Modal({
           </Button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div
+          className={cn(
+            'flex-1 overflow-y-auto px-5 py-4',
+            hideChromeOnPrint && 'print:overflow-visible print:p-0',
+          )}
+        >
+          {children}
+        </div>
 
         {footer ? (
           <div

@@ -1,4 +1,9 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import {
   type EmailDispatchResponse,
   formatMoney,
@@ -21,6 +26,7 @@ function escapeHtml(value: string): string {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
   private readonly apiKey?: string;
   private readonly fromEmail: string;
   private readonly resend: Resend | null;
@@ -58,7 +64,10 @@ export class NotificationsService {
     }
 
     const currency = settings.currencyLabel || 'ج.م';
-    const shopName = settings.shopName || 'Shelf Sync POS';
+    const shopName = (settings.shopName || 'Shelf Sync POS').replace(
+      /[\r\n\0]+/g,
+      ' ',
+    );
     const rowsHtml = sale.items
       .map(
         (item) => `
@@ -99,25 +108,39 @@ export class NotificationsService {
       </div>
     `;
 
-    const response = await this.resend.emails.send({
-      from: this.fromEmail,
-      to: [trimmedTo],
-      subject: `فاتورة بيع ${sale.invoiceNo} - ${shopName}`,
-      html,
-    });
+    try {
+      const response = await this.resend.emails.send({
+        from: this.fromEmail,
+        to: [trimmedTo],
+        subject: `فاتورة بيع ${sale.invoiceNo} - ${shopName}`,
+        html,
+      });
 
-    if (response.error) {
+      if (response.error) {
+        this.logger.warn(
+          `Resend rejected sale invoice email (${sale.invoiceNo}): ${response.error.name ?? 'error'}`,
+        );
+        return {
+          sent: false,
+          messageId: null,
+          reason: 'send_failed',
+        };
+      }
+
+      return {
+        sent: true,
+        messageId: response.data?.id ?? null,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Failed to dispatch sale invoice email (${sale.invoiceNo}): ${err instanceof Error ? err.message : String(err)}`,
+      );
       return {
         sent: false,
         messageId: null,
-        reason: response.error.message || 'send_failed',
+        reason: 'send_failed',
       };
     }
-
-    return {
-      sent: true,
-      messageId: response.data?.id ?? null,
-    };
   }
 
   async sendLowStockAlert(
@@ -196,24 +219,38 @@ export class NotificationsService {
       </div>
     `;
 
-    const response = await this.resend.emails.send({
-      from: this.fromEmail,
-      to: [trimmedTo],
-      subject: `تنبيه نواقص المخزون (${lowStockItems.length} أصناف)`,
-      html,
-    });
+    try {
+      const response = await this.resend.emails.send({
+        from: this.fromEmail,
+        to: [trimmedTo],
+        subject: `تنبيه نواقص المخزون (${lowStockItems.length} أصناف)`,
+        html,
+      });
 
-    if (response.error) {
+      if (response.error) {
+        this.logger.warn(
+          `Resend rejected low stock alert email: ${response.error.name ?? 'error'}`,
+        );
+        return {
+          sent: false,
+          messageId: null,
+          reason: 'send_failed',
+        };
+      }
+
+      return {
+        sent: true,
+        messageId: response.data?.id ?? null,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Failed to dispatch low stock alert email: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return {
         sent: false,
         messageId: null,
-        reason: response.error.message || 'send_failed',
+        reason: 'send_failed',
       };
     }
-
-    return {
-      sent: true,
-      messageId: response.data?.id ?? null,
-    };
   }
 }

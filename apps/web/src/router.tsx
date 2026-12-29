@@ -1,99 +1,122 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Link,
+} from '@tanstack/react-router';
 import { AppShell } from '@/components/layout/AppShell';
-import { AuthPage } from '@/routes/AuthPage';
-import { CustomersPage } from '@/routes/CustomersPage';
-import { DashboardPage } from '@/routes/DashboardPage';
-import { OnboardingPage } from '@/routes/OnboardingPage';
-import { PosPage } from '@/routes/PosPage';
-import { ProductsPage } from '@/routes/ProductsPage';
-import { PurchasesPage } from '@/routes/PurchasesPage';
-import { ReportsPage } from '@/routes/ReportsPage';
-import { SafesPage } from '@/routes/SafesPage';
-import { SalesPage } from '@/routes/SalesPage';
-import { SettingsPage } from '@/routes/SettingsPage';
-import { ShiftsPage } from '@/routes/ShiftsPage';
-import { SuppliersPage } from '@/routes/SuppliersPage';
+import { buttonVariants } from '@/components/ui/button';
+
+function NotFoundView() {
+  return (
+    <div className="mx-auto my-16 max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center shadow-sm">
+      <h2 className="text-xl font-bold text-foreground">الصفحة غير موجودة</h2>
+      <p className="text-sm text-muted-foreground">
+        تأكد من صحة الرابط أو ارجع إلى الصفحة الرئيسية للنظام.
+      </p>
+      <Link to="/" className={buttonVariants({ variant: 'default' })}>
+        العودة إلى الرئيسية
+      </Link>
+    </div>
+  );
+}
+
+function RoutePendingView() {
+  return (
+    <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
+      جاري تحميل الصفحة...
+    </div>
+  );
+}
 
 const rootRoute = createRootRoute({
   component: AppShell,
+  notFoundComponent: NotFoundView,
 });
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: DashboardPage,
+  component: lazyRouteComponent(() => import('@/routes/DashboardPage'), 'DashboardPage'),
 });
 
 const posRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pos',
-  component: PosPage,
+  component: lazyRouteComponent(() => import('@/routes/PosPage'), 'PosPage'),
 });
 
 const salesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sales',
-  component: SalesPage,
+  component: lazyRouteComponent(() => import('@/routes/SalesPage'), 'SalesPage'),
 });
 
 const purchasesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/purchases',
-  component: PurchasesPage,
+  component: lazyRouteComponent(() => import('@/routes/PurchasesPage'), 'PurchasesPage'),
 });
 
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/products',
-  component: ProductsPage,
+  component: lazyRouteComponent(() => import('@/routes/ProductsPage'), 'ProductsPage'),
 });
 
 const customersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/customers',
-  component: CustomersPage,
+  component: lazyRouteComponent(() => import('@/routes/CustomersPage'), 'CustomersPage'),
 });
 
 const suppliersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/suppliers',
-  component: SuppliersPage,
+  component: lazyRouteComponent(() => import('@/routes/SuppliersPage'), 'SuppliersPage'),
 });
 
 const safesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/safes',
-  component: SafesPage,
+  component: lazyRouteComponent(() => import('@/routes/SafesPage'), 'SafesPage'),
 });
 
 const shiftsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/shifts',
-  component: ShiftsPage,
+  component: lazyRouteComponent(() => import('@/routes/ShiftsPage'), 'ShiftsPage'),
 });
 
 const reportsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/reports',
-  component: ReportsPage,
+  component: lazyRouteComponent(() => import('@/routes/ReportsPage'), 'ReportsPage'),
 });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
-  component: SettingsPage,
+  component: lazyRouteComponent(() => import('@/routes/SettingsPage'), 'SettingsPage'),
 });
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
-  component: AuthPage,
+  component: lazyRouteComponent(() => import('@/routes/AuthPage'), 'AuthPage'),
+});
+
+const signInSplatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-in/$',
+  component: lazyRouteComponent(() => import('@/routes/AuthPage'), 'AuthPage'),
 });
 
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
-  component: OnboardingPage,
+  component: lazyRouteComponent(() => import('@/routes/OnboardingPage'), 'OnboardingPage'),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -109,10 +132,14 @@ const routeTree = rootRoute.addChildren([
   reportsRoute,
   settingsRoute,
   signInRoute,
+  signInSplatRoute,
   onboardingRoute,
 ]);
 
-export const router = createRouter({ routeTree });
+export const router = createRouter({
+  routeTree,
+  defaultPendingComponent: RoutePendingView,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -278,6 +278,8 @@ export class SalesService {
           statusCode: 201,
         },
         async () => {
+          // Canonical lock order: safes -> customer
+          await this.balanceService.lockSafes(tx, tenantId);
           const settings = await this.balanceService.getTenantSettingsOrThrow(
             tx,
             tenantId,
@@ -289,9 +291,6 @@ export class SalesService {
           if (input.paidCard > 0) {
             this.balanceService.assertSafeEnabled('card', settings);
           }
-
-          // Canonical lock order: safes -> customer
-          await this.balanceService.lockSafes(tx, tenantId);
           let customerNameSnapshot = '';
           if (input.customerId) {
             await this.balanceService.lockCustomer(
