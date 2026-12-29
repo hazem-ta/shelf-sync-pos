@@ -1,10 +1,9 @@
 import {
   OrganizationSwitcher,
-  SignedIn,
-  SignedOut,
+  Show,
   UserButton,
   useAuth,
-} from '@clerk/clerk-react';
+} from '@clerk/react';
 import {
   resolvePermissions,
   type PosPermission,
@@ -81,20 +80,20 @@ const EXTRA_ROUTE_TITLES: Record<string, string> = {
 function ClerkHeaderAuth() {
   return (
     <div className="flex items-center gap-2">
-      <SignedIn>
+      <Show when="signed-in">
         <OrganizationSwitcher
           hidePersonal
           afterCreateOrganizationUrl="/onboarding"
           afterSelectOrganizationUrl="/"
         />
         <UserButton />
-      </SignedIn>
-      <SignedOut>
+      </Show>
+      <Show when="signed-out">
         <Link to="/sign-in" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
           <LogIn className="h-4 w-4" />
           تسجيل الدخول
         </Link>
-      </SignedOut>
+      </Show>
     </div>
   );
 }

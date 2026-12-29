@@ -19,7 +19,7 @@ export default defineConfig({
         manualChunks: {
           'vendor-react': ['react', 'react-dom'],
           'vendor-tanstack': ['@tanstack/react-query', '@tanstack/react-router'],
-          'vendor-clerk': ['@clerk/clerk-react'],
+          'vendor-clerk': ['@clerk/react'],
           'vendor-ui': ['lucide-react'],
         },
       },
