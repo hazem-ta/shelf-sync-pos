@@ -55,7 +55,7 @@ async function bootstrap(): Promise<void> {
 
   if (env.ENABLE_SWAGGER) {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('Shelf Sync POS API')
+      .setTitle('Shelf Sync API')
       .setDescription('Multi-tenant Arabic RTL Cloud SaaS POS REST API')
       .setVersion('0.1.0')
       .addBearerAuth()

@@ -1159,7 +1159,7 @@ export function SalesPage() {
           <InvoicePrintSheet
             sale={saleDetailQuery.data}
             format={tenantContext?.settings.printFormat ?? 'a4'}
-            shopName={tenantContext?.settings.shopName || 'Shelf Sync POS'}
+            shopName={tenantContext?.settings.shopName || 'Shelf Sync'}
             shopAddress={tenantContext?.settings.shopAddress}
             shopPhone={tenantContext?.settings.shopPhone}
             logoUrl={tenantContext?.settings.logoUrl}

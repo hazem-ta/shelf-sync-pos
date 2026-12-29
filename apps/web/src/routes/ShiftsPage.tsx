@@ -499,7 +499,7 @@ export function ShiftsPage() {
         {zReportShift ? (
           <div className="print-thermal-80mm space-y-3 text-sm">
             <div className="text-center border-b border-dashed border-border pb-2">
-              <h3 className="font-bold text-base">{tenantContext?.settings.shopName || 'Shelf Sync POS'}</h3>
+              <h3 className="font-bold text-base">{tenantContext?.settings.shopName || 'Shelf Sync'}</h3>
               <p className="text-xs text-muted-foreground">ملخص حركة وردية الكاشير</p>
               <p className="text-xs tabular-nums" dir="ltr">
                 {formatDateTime(zReportShift.openedAt, timezone)} → {zReportShift.closedAt ? formatDateTime(zReportShift.closedAt, timezone) : 'مفتوحة الآن'}

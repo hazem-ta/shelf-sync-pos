@@ -64,7 +64,7 @@ export class NotificationsService {
     }
 
     const currency = settings.currencyLabel || 'ج.م';
-    const shopName = (settings.shopName || 'Shelf Sync POS').replace(
+    const shopName = (settings.shopName || 'Shelf Sync').replace(
       /[\r\n\0]+/g,
       ' ',
     );

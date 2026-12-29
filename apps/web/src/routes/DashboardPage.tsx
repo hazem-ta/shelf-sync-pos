@@ -58,7 +58,7 @@ export function DashboardPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">Shelf Sync POS</Badge>
+              <Badge variant="secondary">Shelf Sync</Badge>
               {dash?.activeShift ? (
                 <Link to="/shifts">
                   <Badge variant="success" className="gap-1">

@@ -56,7 +56,7 @@ export function InvoicePrintSheet({
           ) : null}
           <div>
             <h3 className={cn('font-bold', isThermal ? 'text-sm' : 'text-lg')}>
-              {shopName || 'Shelf Sync POS'}
+              {shopName || 'Shelf Sync'}
             </h3>
             {shopAddress ? <p className="text-[11px] text-gray-600">{shopAddress}</p> : null}
             {shopPhone ? (

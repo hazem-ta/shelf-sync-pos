@@ -12,7 +12,7 @@ export function AuthPage() {
       <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center py-6">
         <div className="w-full max-w-md space-y-4">
           <div className="text-center space-y-1">
-            <Badge variant="secondary">Shelf Sync POS</Badge>
+            <Badge variant="secondary">Shelf Sync</Badge>
             <h2 className="text-xl font-bold text-foreground">تسجيل الدخول إلى متجرك</h2>
             <p className="text-sm text-muted-foreground">
               أدخل بيانات حسابك للوصول إلى نقطة البيع وإدارة المخزون والفواتير.

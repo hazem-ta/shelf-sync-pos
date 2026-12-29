@@ -167,7 +167,7 @@ export function ReportsPage() {
       </section>
 
       <div className="print-only border-b border-border pb-3 text-center">
-        <h2 className="text-lg font-bold">{tenantContext?.settings.shopName || 'Shelf Sync POS'}</h2>
+        <h2 className="text-lg font-bold">{tenantContext?.settings.shopName || 'Shelf Sync'}</h2>
         <p className="text-xs text-muted-foreground">
           تقرير الفترة من <span dir="ltr">{fromDate}</span> إلى <span dir="ltr">{toDate}</span>
         </p>

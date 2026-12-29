@@ -87,7 +87,7 @@ const envSchema = z
     ),
     RESEND_FROM_EMAIL: z.preprocess(
       emptyStringToUndefined,
-      z.string().default('Shelf Sync POS <onboarding@resend.dev>'),
+      z.string().default('Shelf Sync <onboarding@resend.dev>'),
     ),
     SENTRY_DSN: z.preprocess(
       emptyStringToUndefined,
